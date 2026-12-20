@@ -23,9 +23,21 @@
 
 - 已验证：通过局域网 TCP `55443` 读取状态、控制两盏灯颜色，测试后均恢复原状态。
 - 待验证：高帧率流式链路（灯带音乐模式 / 两盏灯的 UDP 会话），用于 30 fps 级别的屏幕同步。
-- 尚未开始：屏幕取色、颜色映射、界面、打包。
+- 进行中：HTML 交互原型（`src/index.html`，浏览器可直接打开预览）；还没接 Rust 后端。
 
 协议细节和踩坑见 [docs/protocol.md](docs/protocol.md)。
+
+## HTML 界面原型
+
+主界面原型在 `src/`，纯 HTML / CSS / JS，不需要构建：
+
+- `src/index.html`：屏幕同步、场景预设、设备、设置四个视图
+- `src/styles.css`：深色主题和响应式布局
+- `src/app.js`：视图切换、同步演示、映射、滑块、场景等交互
+
+直接用浏览器打开 `src/index.html` 即可预览；所有操作目前都是原型演示，还没接真实灯具。
+
+前后端对接约定见 [docs/frontend-contract.md](docs/frontend-contract.md)。
 
 ## 本地探测脚本
 
@@ -51,4 +63,4 @@ python3 scripts/probe.py color lamp15 00FF00
 
 ## 目标平台
 
-Windows 10/11 x64（用户那台局域网 PC）；开发与联调目前在 Mac mini 上进行。
+Windows 10/11 x64 + macOS。核心用 Rust，界面用 Tauri 2（HTML/CSS/JS）；开发与联调目前在 Mac mini 上进行。

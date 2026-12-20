@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Yeelight Ambient</title>
+  <link rel="stylesheet" href="styles.css?v=2">
+</head>
+<body data-sync="off">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><span></span></div>
+        <div class="brand-text">
+          <strong>Yeelight Ambient</strong>
+          <span>局域网氛围灯</span>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item is-active" type="button" data-view="sync" aria-current="page" title="屏幕同步">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+          <span>屏幕同步</span>
+        </button>
+        <button class="nav-item" type="button" data-view="scenes" title="场景预设">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 4.8L19 9.7l-5.1 1.9L12 16.4l-1.9-4.8L5 9.7l5.1-1.9L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>
+          <span>场景预设</span>
+        </button>
+        <button class="nav-item" type="button" data-view="devices" title="设备">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>
+          <span>设备</span>
+        </button>
+        <button class="nav-item" type="button" data-view="settings" title="设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h7M15 18h5"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="13" cy="18" r="2"/></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="mini-status">
+          <div class="mini-status-title">设备连接</div>
+          <div class="device-line"><span class="dot online"></span><span>幻彩灯带</span><em>在线</em></div>
+          <div class="device-line"><span class="dot online"></span><span>屏幕挂灯 Pro</span><em>在线</em></div>
+        </div>
+        <div class="version">v0.1.0 · HTML 原型</div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="page-heading">
+          <h1 id="pageTitle">屏幕同步</h1>
+          <p id="pageSubtitle">让两盏灯跟着屏幕画面变化，画面只在本机处理。</p>
+        </div>
+        <div class="topbar-actions">
+          <div class="status-pill" id="headerStatus">
+            <span class="dot online"></span>
+            <span id="headerStatusText">2 盏灯在线</span>
+          </div>
+          <button class="btn btn-primary" id="syncToggle" type="button" aria-pressed="false">
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="8 5 19 12 8 19 8 5"/></svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            <span id="syncToggleLabel">开始同步</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- 屏幕同步 -->
+        <section class="view is-active" id="view-sync" data-view-panel="sync">
+          <div class="sync-grid">
+            <div class="col-main">
+              <section class="card preview-card">
+                <div class="card-head">
+                  <div>
+                    <h2>实时预览</h2>
+                    <p>低分辨率取色，屏幕画面不离开本机</p>
+                  </div>
+                  <label class="select-inline">
+                    <span class="sr-only">选择显示器</span>
+                    <select id="displaySelect">
+                      <option>显示器 1 · 2560 × 1440</option>
+                      <option>显示器 2 · 1920 × 1080</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="stage" aria-label="屏幕取色示意">
+                  <div class="monitor-rig" id="monitorRig" data-lamp="solid">
+                    <div class="lightbar" aria-hidden="true"><span class="lightbar-core"></span></div>
+                    <div class="backlight" aria-hidden="true"></div>
+                    <div class="monitor">
+                      <div class="monitor-screen">
+                        <div class="screen-wallpaper" aria-hidden="true"></div>
+                        <div class="sample-zone top" aria-hidden="true"></div>
+                        <div class="sample-zone right" aria-hidden="true"></div>
+                        <div class="sample-zone bottom" aria-hidden="true"></div>
+                        <div class="sample-zone left" aria-hidden="true"></div>
+                        <div class="screen-caption">
+                          <span class="live-dot"></span>
+                          <span id="screenCaption">屏幕画面示意</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="monitor-stand" aria-hidden="true"></div>
+                    <div class="monitor-base" aria-hidden="true"></div>
+                  </div>
+
+                  <div class="strip-wrap">
+                    <div class="strip-meta">
+                      <span id="stripMetaLabel">幻彩灯带 · 按屏幕边缘分段</span>
+                      <span id="stripSegCount">6 段</span>
+                    </div>
+                    <div class="strip-preview" id="stripPreview" aria-hidden="true">
+                      <span style="--c:#ff6b8b"></span>
+                      <span style="--c:#ff9f7a"></span>
+                      <span style="--c:#ffb86b"></span>
+                      <span style="--c:#8b7cff"></span>
+                      <span style="--c:#5ed0ff"></span>
+                      <span style="--c:#5eead4"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="preview-foot">
+                  <span class="chip"><span class="dot online"></span><span id="fpsBadge">目标 30 fps</span></span>
+                  <span class="chip">仅采样色块</span>
+                  <span class="chip">上下左右四边取色</span>
+                  <span class="chip">退出自动恢复</span>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>观感调节</h2>
+                    <p>让颜色更柔和，或者更贴近画面</p>
+                  </div>
+                </div>
+                <div class="sliders-grid">
+                  <label class="slider-row">
+                    <span class="slider-label"><span>亮度上限</span><output data-output-for="brightness">80%</output></span>
+                    <input type="range" id="brightness" min="10" max="100" value="80" data-suffix="%">
+                  </label>
+                  <label class="slider-row">
+                    <span class="slider-label"><span>饱和度</span><output data-output-for="saturation">120%</output></span>
+                    <input type="range" id="saturation" min="80" max="160" value="120" data-suffix="%">
+                  </label>
+                  <label class="slider-row">
+                    <span class="slider-label"><span>平滑过渡</span><output data-output-for="smooth">45%</output></span>
+                    <input type="range" id="smooth" min="0" max="100" value="45" data-suffix="%">
+                  </label>
+                  <label class="slider-row">
+                    <span class="slider-label"><span>变化阈值</span><output data-output-for="threshold">8%</output></span>
+                    <input type="range" id="threshold" min="0" max="30" value="8" data-suffix="%">
+                  </label>
+                </div>
+              </section>
+            </div>
+
+            <aside class="col-side">
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>同步模式</h2>
+                    <p>根据场景切换灯光响应方式</p>
+                  </div>
+                </div>
+                <div class="mode-list" role="radiogroup" aria-label="同步模式">
+                  <button class="mode-tile is-active" type="button" data-mode="screen" role="radio" aria-checked="true">
+                    <span class="mode-icon">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+                    </span>
+                    <span class="mode-text"><strong>屏幕氛围</strong><small>按屏幕颜色实时映射</small></span>
+                    <span class="mode-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.3L19 7.2"/></svg></span>
+                  </button>
+                  <button class="mode-tile" type="button" data-mode="game" role="radio" aria-checked="false">
+                    <span class="mode-icon">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 5.4l-.7 3.8a2.3 2.3 0 0 1-4.1 1.1L14.5 15h-5l-1.6 2.3a2.3 2.3 0 0 1-4.1-1.1l-.7-3.8A4.5 4.5 0 0 1 7.5 7Z"/><path d="M8 10.5v3M6.5 12h3M15.5 11h.01M18 13h.01"/></svg>
+                    </span>
+                    <span class="mode-text"><strong>游戏增强</strong><small>更快响应，适合全屏游戏</small></span>
+                    <span class="mode-tag">推荐</span>
+                    <span class="mode-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.3L19 7.2"/></svg></span>
+                  </button>
+                  <button class="mode-tile is-disabled" type="button" disabled>
+                    <span class="mode-icon">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+                    </span>
+                    <span class="mode-text"><strong>音乐律动</strong><small>按声音频段律动</small></span>
+                    <span class="mode-tag muted">后续支持</span>
+                  </button>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <h2>灯光映射</h2>
+                    <p>哪盏灯跟随哪一部分画面</p>
+                  </div>
+                </div>
+
+                <div class="map-device">
+                  <div class="map-device-head">
+                    <span class="device-swatch" style="--swatch:#ff6b8b"></span>
+                    <div><strong>幻彩灯带</strong><small>strip8 · 192.168.50.138</small></div>
+                    <span class="dot online" title="在线"></span>
+                  </div>
+                  <select class="field-select" id="stripMapping" aria-label="灯带映射方式">
+                    <option value="segments" selected>按屏幕边缘分段（6 段）</option>
+                    <option value="solid">整条单色</option>
+                  </select>
+                </div>
+
+                <div class="map-device">
+                  <div class="map-device-head">
+                    <span class="device-swatch" style="--swatch:#8b7cff"></span>
+                    <div><strong>屏幕挂灯 Pro</strong><small>lamp15 · 192.168.50.35</small></div>
+                    <span class="dot online" title="在线"></span>
+                  </div>
+                  <select class="field-select" id="lampMapping" aria-label="挂灯背光映射方式">
+                    <option value="solid" selected>整条单色</option>
+                    <option value="zones">左中右三区（实验）</option>
+                  </select>
+                </div>
+
+                <div class="divider"></div>
+
+                <div class="main-light-row">
+                  <div><strong>挂灯主灯</strong><small>白色照明，独立于 RGB 背光</small></div>
+                  <label class="switch" aria-label="挂灯主灯开关"><input type="checkbox" id="mainLightSwitch"><span></span></label>
+                </div>
+              </section>
+
+              <div class="tip-card">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                <p>开始同步时优先走局域网，延迟更低；停止或退出时会恢复两盏灯原来的状态。</p>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 场景预设 -->
+        <section class="view" id="view-scenes" data-view-panel="scenes" hidden>
+          <div class="scenes-grid">
+            <article class="scene-card" data-scene="relax">
+              <div class="scene-visual relax" aria-hidden="true"></div>
+              <div class="scene-body">
+                <div class="scene-title"><h3>放松</h3><span class="scene-badge">柔和</span></div>
+                <p>暖杏色低饱和，适合工作间隙和放空。</p>
+                <div class="tag-row"><span class="tag">亮度 55%</span><span class="tag">低饱和</span></div>
+                <button class="btn btn-ghost scene-apply" type="button" data-scene-name="放松">应用预设</button>
+              </div>
+            </article>
+
+            <article class="scene-card" data-scene="movie">
+              <div class="scene-visual movie" aria-hidden="true"></div>
+              <div class="scene-body">
+                <div class="scene-title"><h3>观影</h3><span class="scene-badge">沉浸</span></div>
+                <p>深蓝紫低亮度，减少对影片画面的干扰。</p>
+                <div class="tag-row"><span class="tag">亮度 40%</span><span class="tag">高对比</span></div>
+                <button class="btn btn-ghost scene-apply" type="button" data-scene-name="观影">应用预设</button>
+              </div>
+            </article>
+
+            <article class="scene-card" data-scene="game">
+              <div class="scene-visual game" aria-hidden="true"></div>
+              <div class="scene-body">
+                <div class="scene-title"><h3>游戏</h3><span class="scene-badge">高能</span></div>
+                <p>霓虹配色加快速响应，留给全屏游戏使用。</p>
+                <div class="tag-row"><span class="tag">亮度 85%</span><span class="tag">高饱和</span></div>
+                <button class="btn btn-ghost scene-apply" type="button" data-scene-name="游戏">应用预设</button>
+              </div>
+            </article>
+
+            <article class="scene-card" data-scene="night">
+              <div class="scene-visual night" aria-hidden="true"></div>
+              <div class="scene-body">
+                <div class="scene-title"><h3>夜间</h3><span class="scene-badge">低亮</span></div>
+                <p>暗暖色只留一点氛围，不刺眼也不影响睡眠。</p>
+                <div class="tag-row"><span class="tag">亮度 20%</span><span class="tag">暖色</span></div>
+                <button class="btn btn-ghost scene-apply" type="button" data-scene-name="夜间">应用预设</button>
+              </div>
+            </article>
+
+            <button class="scene-card scene-new" id="newScene" type="button">
+              <span class="plus" aria-hidden="true">+</span>
+              <strong>自定义场景</strong>
+              <small>保存当前灯光和映射</small>
+            </button>
+          </div>
+        </section>
+
+        <!-- 设备 -->
+        <section class="view" id="view-devices" data-view-panel="devices" hidden>
+          <div class="section-head">
+            <div>
+              <h2>已发现的设备</h2>
+              <p>同一局域网内自动发现，不需要登录账号。</p>
+            </div>
+            <button class="btn btn-ghost" id="rescanBtn" type="button">
+              <svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+              <span>重新扫描</span>
+            </button>
+          </div>
+
+          <div class="devices-grid">
+            <article class="device-card">
+              <div class="device-head">
+                <div class="device-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>
+                </div>
+                <div class="device-title"><h3>幻彩灯带</h3><p>strip8 · 固件 21</p></div>
+                <span class="pill-online"><span class="dot online"></span>在线</span>
+              </div>
+
+              <dl class="device-facts">
+                <div><dt>局域网地址</dt><dd>192.168.50.138</dd></div>
+                <div><dt>连接方式</dt><dd>局域网直连</dd></div>
+              </dl>
+
+              <div class="device-control-row">
+                <span>电源</span>
+                <label class="switch" aria-label="幻彩灯带电源"><input type="checkbox" id="stripPower" checked><span></span></label>
+              </div>
+              <label class="slider-row">
+                <span class="slider-label"><span>亮度</span><output data-output-for="stripBright">100%</output></span>
+                <input type="range" id="stripBright" min="1" max="100" value="100" data-suffix="%">
+              </label>
+              <div class="device-color-row">
+                <span>当前颜色</span>
+                <span class="color-chip"><i style="background:#EF3B71"></i>#EF3B71</span>
+              </div>
+              <p class="device-note">支持整条单色，或按屏幕边缘 6 段独立控色。</p>
+            </article>
+
+            <article class="device-card">
+              <div class="device-head">
+                <div class="device-icon lamp">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>
+                </div>
+                <div class="device-title"><h3>屏幕挂灯 Pro</h3><p>lamp15 · 固件 38</p></div>
+                <span class="pill-online"><span class="dot online"></span>在线</span>
+              </div>
+
+              <dl class="device-facts">
+                <div><dt>局域网地址</dt><dd>192.168.50.35</dd></div>
+                <div><dt>连接方式</dt><dd>局域网直连</dd></div>
+              </dl>
+
+              <div class="device-section-label">RGB 背光</div>
+              <div class="device-control-row">
+                <span>背光开关</span>
+                <label class="switch" aria-label="屏幕挂灯背光开关"><input type="checkbox" id="lampBacklight" checked><span></span></label>
+              </div>
+              <label class="slider-row">
+                <span class="slider-label"><span>背光亮度</span><output data-output-for="lampBright">100%</output></span>
+                <input type="range" id="lampBright" min="1" max="100" value="100" data-suffix="%">
+              </label>
+              <div class="device-color-row">
+                <span>当前颜色</span>
+                <span class="color-chip"><i style="background:#EF3B71"></i>#EF3B71</span>
+              </div>
+
+              <div class="divider"></div>
+
+              <div class="device-section-label">白色主灯</div>
+              <div class="device-control-row">
+                <span>主灯开关</span>
+                <label class="switch" aria-label="屏幕挂灯主灯开关"><input type="checkbox" id="lampMainPower"><span></span></label>
+              </div>
+              <div id="lampTempField">
+                <label class="slider-row">
+                  <span class="slider-label"><span>色温</span><output data-output-for="lampTemp">4000 K</output></span>
+                  <input type="range" id="lampTemp" min="2700" max="6500" step="100" value="4000" data-suffix=" K">
+                </label>
+              </div>
+              <p class="device-note">RGB 背光和白色主灯互相独立；默认只让背光跟随屏幕。</p>
+            </article>
+          </div>
+        </section>
+
+        <!-- 设置 -->
+        <section class="view" id="view-settings" data-view-panel="settings" hidden>
+          <div class="settings-grid">
+            <section class="card settings-card">
+              <div class="card-head">
+                <div><h2>启动与托盘</h2><p>决定工具什么时候在后台运行</p></div>
+              </div>
+              <div class="setting-row">
+                <div><strong>开机自启</strong><small>登录系统后自动运行</small></div>
+                <label class="switch"><input type="checkbox" id="setAutostart"><span></span></label>
+              </div>
+              <div class="setting-row">
+                <div><strong>启动后最小化到托盘</strong><small>不弹出主窗口</small></div>
+                <label class="switch"><input type="checkbox" id="setTray" checked><span></span></label>
+              </div>
+              <div class="setting-row">
+                <div><strong>全屏游戏自动切换</strong><small>检测到全屏游戏时自动使用“游戏增强”</small></div>
+                <label class="switch"><input type="checkbox" id="setGameAuto" checked><span></span></label>
+              </div>
+            </section>
+
+            <section class="card settings-card">
+              <div class="card-head">
+                <div><h2>灯光与行为</h2><p>保护原有的照明习惯</p></div>
+              </div>
+              <div class="setting-row">
+                <div><strong>暂停或退出时恢复灯光</strong><small>回到开始同步前的颜色和亮度</small></div>
+                <label class="switch"><input type="checkbox" id="setRestore" checked><span></span></label>
+              </div>
+              <div class="setting-row">
+                <div><strong>静态画面降低刷新</strong><small>画面不变时减少控制指令，降低占用</small></div>
+                <label class="switch"><input type="checkbox" id="setIdle" checked><span></span></label>
+              </div>
+              <div class="setting-row">
+                <div><strong>全局快捷键</strong><small>在任何窗口下启停同步</small></div>
+                <span class="kbd-row"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>L</kbd></span>
+              </div>
+            </section>
+
+            <section class="card settings-card">
+              <div class="card-head">
+                <div><h2>界面与关于</h2><p>当前为 HTML 交互原型</p></div>
+              </div>
+              <div class="setting-row">
+                <div><strong>界面语言</strong><small>跟随系统或手动选择</small></div>
+                <select class="field-select compact" id="langSelect" aria-label="界面语言">
+                  <option selected>简体中文</option>
+                  <option>English</option>
+                </select>
+              </div>
+              <div class="about-row"><span>版本</span><span>v0.1.0 · HTML 原型</span></div>
+              <div class="about-row"><span>控制方式</span><span>局域网直连 · 不需要云端账号</span></div>
+              <div class="about-row"><span>目标平台</span><span>Windows 10/11 · macOS</span></div>
+            </section>
+          </div>
+        </section>
+      </main>
+
+      <footer class="statusbar">
+        <span class="status-left"><span class="dot online"></span><span id="statusText">已连接 2 盏灯 · 等待开始同步</span></span>
+        <span class="status-right">局域网直连 · 不上传屏幕画面</span>
+      </footer>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js?v=2"></script>
+</body>
+</html>
