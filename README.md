@@ -1,66 +1,123 @@
 # Yeelight Ambient
 
-替代经常崩溃的 Yeelight Station：给桌面两盏 Yeelight 灯做屏幕取色 / 氛围灯同步的小工具。
+替代经常崩溃的 Yeelight Station：给桌面两盏 Yeelight 灯做屏幕取色 / 氛围灯同步的桌面小工具。
 
-## 目标
+- **跨平台**：Windows 10/11 + macOS（同一套 Rust 核心 + HTML 界面）
+- **本地直连**：只走局域网，不经过云端，不需要账号
+- **轻量**：Rust 后端 + Tauri 2，复用系统 WebView；macOS 包里约 11 MB 可执行文件
 
-- 屏幕取色 → 灯带 + 屏幕挂灯 RGB 背光同步
-- 可选：音乐律动、游戏联动
-- 直接走局域网控制，不依赖云端和 Yeelight 账号
+## 当前进度
 
-## 已确认的硬件（2026-12-20）
+| 功能 | 状态 |
+|---|---|
+| 自动发现灯带 / 屏幕挂灯（SSDP，只列出支持 RGB 的灯） | 已完成 |
+| 设备页单独控制灯带电源/亮度、挂灯背光开关/亮度、主灯开关/色温 | 已完成（真实控制） |
+| 屏幕同步：抓屏取色 → 灯带 8 段（按屏幕四边顺时针）+ 挂灯背光单色/左右两区 | 已完成，等待在 Windows 上实机验证画面效果 |
+| 观感调节：亮度上限、饱和度、平滑、变化阈值，实时生效 | 已完成 |
+| 同步模式：屏幕氛围（20 fps）/ 游戏增强（30 fps） | 已完成（实时切换抓屏帧率） |
+| 暂停 / 退出恢复灯光原状态 | 已完成 |
+| 场景预设：放松 / 观影 / 游戏 / 夜间（静态灯光） | 已完成 |
+| 多显示器选择、设置持久化、系统托盘、开机自启 | 已完成 |
+| 全屏游戏自动切换 | 只保存设置，尚未实现窗口检测 |
+| 音乐律动、自定义场景 | 占位，后续版本再做 |
+| Windows 安装包 | 工作流已备好，尚未构建验证（本机是 macOS） |
 
-| 设备 | 型号 | 局域网 IP | 固件 | 关键能力 | 已验证 |
-|---|---|---|---|---|---|
-| 幻彩灯带 | `strip8` | 192.168.50.138 | 21 | `set_rgb` / `set_hsv` / `set_bright` / `set_segment_rgb` / `set_music` / UDP 会话 | 读状态、`set_rgb` 改色并恢复 |
-| 屏幕挂灯 Pro | `lamp15` | 192.168.50.35 | 38 | RGB 背光走 `bg_set_rgb` / `bg_set_hsv` / `bg_set_power` / `bg_set_bright`，主灯走 `set_ct_abx` / `set_bright`，支持 UDP 会话 | 读状态、`bg_set_rgb` 改背光并恢复 |
+## 在两盏灯上的实测结论（2026-12-20）
 
-同网段的 `strip4`（老灯带）和 `ceiling12`（吸顶灯）不在本项目范围内。
+| 设备 | 型号 | 局域网 IP | 固件 | 备注 |
+|---|---|---|---|---|
+| 幻彩灯带 | `strip8` | 192.168.50.138 | 21 | `strip_lenth` 返回 8，支持 8 段独立控色 |
+| 屏幕挂灯 Pro | `lamp15` | 192.168.50.35 | 38 | 主灯和 RGB 背光互相独立，背光有两段 |
 
-> 设备升级固件或重连路由器后 IP 可能变化，代码里应优先用 SSDP 自动发现，不要写死 IP。
+- 两盏灯都支持高速 UDP 会话（设备 `55444` 端口），同步时约 20–30 帧/秒连续下发，颜色变化小于阈值时跳过发包。
+- 灯带分段顺序按“屏幕外围顺时针：上左→上中→上右→右→下右→下中→下左→左”映射；如果实际贴的位置不同，需要调整映射。
+- 协议细节、踩坑和实测记录见 [docs/protocol.md](docs/protocol.md)。
 
-## 当前状态
+## 直接使用
 
-- 已验证：通过局域网 TCP `55443` 读取状态、控制两盏灯颜色，测试后均恢复原状态。
-- 待验证：高帧率流式链路（灯带音乐模式 / 两盏灯的 UDP 会话），用于 30 fps 级别的屏幕同步。
-- 进行中：HTML 交互原型（`src/index.html`，浏览器可直接打开预览）；还没接 Rust 后端。
+### macOS
 
-协议细节和踩坑见 [docs/protocol.md](docs/protocol.md)。
+已经在本机构建好（Apple Silicon）：
 
-## HTML 界面原型
+- 安装包：`src-tauri/target/release/bundle/dmg/Yeelight Ambient_0.1.0_aarch64.dmg`
+- 应用：`src-tauri/target/release/bundle/macos/Yeelight Ambient.app`
 
-主界面原型在 `src/`，纯 HTML / CSS / JS，不需要构建：
+首次开始屏幕同步前，需要给应用授权：
 
-- `src/index.html`：屏幕同步、场景预设、设备、设置四个视图
-- `src/styles.css`：深色主题和响应式布局
-- `src/app.js`：视图切换、同步演示、映射、滑块、场景等交互
+1. 打开「系统设置 → 隐私与安全性 → 屏幕录制」
+2. 允许 **Yeelight Ambient**（调试运行 `cargo run` 时则是允许运行它的终端/OpenCode）
+3. 重启应用，再点「开始同步」
 
-直接用浏览器打开 `src/index.html` 即可预览；所有操作目前都是原型演示，还没接真实灯具。
+> 未签名的本地应用第一次打开时，可能要在「系统设置 → 隐私与安全性」里点“仍要打开”。
 
-前后端对接约定见 [docs/frontend-contract.md](docs/frontend-contract.md)。
+### Windows
 
-## 本地探测脚本
+工作流在 `.github/workflows/build.yml`，推到 GitHub 后手动触发（Actions → build → Run workflow）即可得到 exe / msi 产物；也可以在 Windows 上本地构建：
 
-只依赖 Python 标准库，Mac 和 Windows 都可以跑：
-
-```bash
-python3 scripts/probe.py discover
-python3 scripts/probe.py state strip8
-python3 scripts/probe.py state lamp15
-python3 scripts/probe.py color strip8 00FF00
-python3 scripts/probe.py color lamp15 00FF00
+```powershell
+npm ci
+npm run build
 ```
 
-`color` 命令会临时改变灯的颜色，不会自动恢复；测试时记一下原状态。
+产物在 `src-tauri/target/release/bundle/nsis/` 或 `msi/`。
 
-## 规划
+### 使用提示
 
-1. 验证高帧率控制链路（UDP 会话 / 音乐模式 / 逐段灯珠）
-2. Windows 抓屏取色（优先 Windows Graphics Capture，留意 DRM 视频抓黑问题）
-3. 屏幕颜色映射到两盏灯（灯带逐段、挂灯背光分区）
-4. 托盘常驻、配置界面、暂停/退出时恢复原灯光
-5. 可选：音乐律动、Razer Chroma / 游戏联动
+- 关闭窗口默认隐藏到系统托盘，不会退出；要彻底退出用托盘菜单 →「退出」。
+- 托盘菜单有「打开主界面」和「开始 / 停止同步」；左键点托盘图标也能呼出窗口。
+- 同步进行中，设备页的控制会锁定；先停止同步再单独调灯。停止或异常失败时会尽量恢复开始前的灯光状态。
 
-## 目标平台
+## 开发
 
-Windows 10/11 x64 + macOS。核心用 Rust，界面用 Tauri 2（HTML/CSS/JS）；开发与联调目前在 Mac mini 上进行。
+需要 Node.js 22+、Rust stable（`cargo`）。
+
+```bash
+npm ci
+npm run dev          # 启动 Tauri 桌面应用
+npm run build:app    # macOS：只打 .app（不会卡在 DMG 的 Finder 布局）
+npm run build        # 打完整安装包（Windows 用这个）
+```
+
+只用浏览器看界面（原型演示模式，不会控制真灯）：直接用浏览器打开 `src/index.html`。
+
+### 测试
+
+```bash
+cd src-tauri
+cargo test -- --test-threads=1
+cargo test udp_roundtrip_restores_lights -- --ignored --test-threads=1  # 会短暂改动真实灯光并恢复
+```
+
+## 目录结构
+
+```
+src/                      纯 HTML/CSS/JS 界面（Tauri 加载；也能用浏览器预览）
+  index.html
+  styles.css
+  app.js
+src-tauri/                Rust + Tauri 2 后端
+  src/
+    lib.rs                命令、托盘、窗口、设置、开机自启
+    yeelight.rs           SSDP 发现、TCP 控制、UDP 实时会话、状态保存/恢复
+    capture.rs            显示器列表、xcap 连续抓屏、四边/分区取色
+    sync_engine.rs        同步线程：平滑、阈值、亮度/饱和度、映射、预览推送
+    config.rs             同步配置与设置持久化
+  capabilities/           Tauri 权限
+  icons/                  应用图标
+  tauri.conf.json
+docs/
+  plan.md                 产品与开发计划
+  protocol.md             协议笔记和实测记录
+  frontend-contract.md    界面与后端对接约定
+scripts/probe.py          纯 Python 局域网探测脚本
+.github/workflows/build.yml   macOS + Windows 自动构建
+```
+
+## 已知限制
+
+- **DRM 视频**：Netflix 等受保护内容抓屏可能是黑屏，属于系统保护，不做绕过。
+- **macOS 权限**：没有屏幕录制授权时，开始同步会报错并自动恢复灯光；授权后需重启应用。
+- **挂灯左右两区**只在固件 38 上验证过命令可下发，实际分区方向需真机看一眼。
+- **灯带逐段顺序**按顺时针设计，如果你的灯带不是绕屏幕边缘贴的，画面可能对不上位置。
+- **未做代码签名**：macOS / Windows 可能提示未知开发者。
+- **Windows 屏幕捕获**使用 xcap 的 Win 后端（WGC/DXGI），本机没有 Windows 环境，代码已按跨平台编译通过但画面同步未在 Windows 上实测。

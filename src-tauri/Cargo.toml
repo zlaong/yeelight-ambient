@@ -1,0 +1,20 @@
+[package]
+name = "yeelight-ambient"
+version = "0.1.0"
+description = "Yeelight Ambient - 局域网屏幕氛围灯"
+authors = ["zlaong"]
+edition = "2021"
+
+[lib]
+name = "yeelight_ambient_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+xcap = "0.10"

@@ -8,6 +8,11 @@ build/
 dist/
 *.spec
 
+# Node / Tauri
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+
 # Tools / OS
 .DS_Store
 .idea/

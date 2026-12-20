@@ -1,0 +1,15 @@
+{
+  "name": "yeelight-ambient",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Yeelight Ambient - 局域网屏幕氛围灯",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:app": "tauri build --bundles app"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}

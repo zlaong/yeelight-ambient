@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Yeelight Ambient</title>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body data-sync="off">
   <div class="app">
@@ -40,10 +40,10 @@
       <div class="sidebar-footer">
         <div class="mini-status">
           <div class="mini-status-title">设备连接</div>
-          <div class="device-line"><span class="dot online"></span><span>幻彩灯带</span><em>在线</em></div>
-          <div class="device-line"><span class="dot online"></span><span>屏幕挂灯 Pro</span><em>在线</em></div>
+          <div class="device-line"><span class="dot online" id="sideStripDot"></span><span>幻彩灯带</span><em id="sideStripState">在线</em></div>
+          <div class="device-line"><span class="dot online" id="sideLampDot"></span><span>屏幕挂灯 Pro</span><em id="sideLampState">在线</em></div>
         </div>
-        <div class="version">v0.1.0 · HTML 原型</div>
+        <div class="version" id="versionLabel">v0.1.0</div>
       </div>
     </aside>
 
@@ -110,21 +110,23 @@
                   <div class="strip-wrap">
                     <div class="strip-meta">
                       <span id="stripMetaLabel">幻彩灯带 · 按屏幕边缘分段</span>
-                      <span id="stripSegCount">6 段</span>
+                      <span id="stripSegCount">8 段</span>
                     </div>
                     <div class="strip-preview" id="stripPreview" aria-hidden="true">
                       <span style="--c:#ff6b8b"></span>
                       <span style="--c:#ff9f7a"></span>
                       <span style="--c:#ffb86b"></span>
+                      <span style="--c:#ffb86b"></span>
                       <span style="--c:#8b7cff"></span>
                       <span style="--c:#5ed0ff"></span>
+                      <span style="--c:#5eead4"></span>
                       <span style="--c:#5eead4"></span>
                     </div>
                   </div>
                 </div>
 
                 <div class="preview-foot">
-                  <span class="chip"><span class="dot online"></span><span id="fpsBadge">目标 30 fps</span></span>
+                  <span class="chip"><span class="dot online"></span><span id="fpsBadge">目标 20 fps</span></span>
                   <span class="chip">仅采样色块</span>
                   <span class="chip">上下左右四边取色</span>
                   <span class="chip">退出自动恢复</span>
@@ -204,11 +206,11 @@
                 <div class="map-device">
                   <div class="map-device-head">
                     <span class="device-swatch" style="--swatch:#ff6b8b"></span>
-                    <div><strong>幻彩灯带</strong><small>strip8 · 192.168.50.138</small></div>
-                    <span class="dot online" title="在线"></span>
+                    <div><strong>幻彩灯带</strong><small id="mapStripMeta">strip8 · 192.168.50.138</small></div>
+                    <span class="dot online" id="mapStripDot" title="在线"></span>
                   </div>
                   <select class="field-select" id="stripMapping" aria-label="灯带映射方式">
-                    <option value="segments" selected>按屏幕边缘分段（6 段）</option>
+                    <option value="segments" selected>按屏幕边缘分段（8 段）</option>
                     <option value="solid">整条单色</option>
                   </select>
                 </div>
@@ -216,12 +218,12 @@
                 <div class="map-device">
                   <div class="map-device-head">
                     <span class="device-swatch" style="--swatch:#8b7cff"></span>
-                    <div><strong>屏幕挂灯 Pro</strong><small>lamp15 · 192.168.50.35</small></div>
-                    <span class="dot online" title="在线"></span>
+                    <div><strong>屏幕挂灯 Pro</strong><small id="mapLampMeta">lamp15 · 192.168.50.35</small></div>
+                    <span class="dot online" id="mapLampDot" title="在线"></span>
                   </div>
                   <select class="field-select" id="lampMapping" aria-label="挂灯背光映射方式">
                     <option value="solid" selected>整条单色</option>
-                    <option value="zones">左中右三区（实验）</option>
+                    <option value="zones">左右两区（实验）</option>
                   </select>
                 </div>
 
@@ -311,12 +313,12 @@
                 <div class="device-icon">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>
                 </div>
-                <div class="device-title"><h3>幻彩灯带</h3><p>strip8 · 固件 21</p></div>
-                <span class="pill-online"><span class="dot online"></span>在线</span>
+                <div class="device-title"><h3>幻彩灯带</h3><p id="stripSub">strip8 · 固件 21</p></div>
+                <span class="pill-online" id="stripOnline"><span class="dot online"></span><span class="online-text">在线</span></span>
               </div>
 
               <dl class="device-facts">
-                <div><dt>局域网地址</dt><dd>192.168.50.138</dd></div>
+                <div><dt>局域网地址</dt><dd id="stripIp">192.168.50.138</dd></div>
                 <div><dt>连接方式</dt><dd>局域网直连</dd></div>
               </dl>
 
@@ -330,9 +332,9 @@
               </label>
               <div class="device-color-row">
                 <span>当前颜色</span>
-                <span class="color-chip"><i style="background:#EF3B71"></i>#EF3B71</span>
+                <span class="color-chip" id="stripColor"><i style="background:#EF3571"></i><span class="color-text">#EF3571</span></span>
               </div>
-              <p class="device-note">支持整条单色，或按屏幕边缘 6 段独立控色。</p>
+              <p class="device-note">支持整条单色，或按屏幕边缘 8 段独立控色。</p>
             </article>
 
             <article class="device-card">
@@ -340,12 +342,12 @@
                 <div class="device-icon lamp">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z"/></svg>
                 </div>
-                <div class="device-title"><h3>屏幕挂灯 Pro</h3><p>lamp15 · 固件 38</p></div>
-                <span class="pill-online"><span class="dot online"></span>在线</span>
+                <div class="device-title"><h3>屏幕挂灯 Pro</h3><p id="lampSub">lamp15 · 固件 38</p></div>
+                <span class="pill-online" id="lampOnline"><span class="dot online"></span><span class="online-text">在线</span></span>
               </div>
 
               <dl class="device-facts">
-                <div><dt>局域网地址</dt><dd>192.168.50.35</dd></div>
+                <div><dt>局域网地址</dt><dd id="lampIp">192.168.50.35</dd></div>
                 <div><dt>连接方式</dt><dd>局域网直连</dd></div>
               </dl>
 
@@ -360,7 +362,7 @@
               </label>
               <div class="device-color-row">
                 <span>当前颜色</span>
-                <span class="color-chip"><i style="background:#EF3B71"></i>#EF3B71</span>
+                <span class="color-chip" id="lampColor"><i style="background:#EF3571"></i><span class="color-text">#EF3571</span></span>
               </div>
 
               <div class="divider"></div>
@@ -390,15 +392,15 @@
               </div>
               <div class="setting-row">
                 <div><strong>开机自启</strong><small>登录系统后自动运行</small></div>
-                <label class="switch"><input type="checkbox" id="setAutostart"><span></span></label>
+                <label class="switch"><input type="checkbox" id="setAutostart" data-setting="autostart"><span></span></label>
               </div>
               <div class="setting-row">
                 <div><strong>启动后最小化到托盘</strong><small>不弹出主窗口</small></div>
-                <label class="switch"><input type="checkbox" id="setTray" checked><span></span></label>
+                <label class="switch"><input type="checkbox" id="setTray" data-setting="start_minimized"><span></span></label>
               </div>
               <div class="setting-row">
                 <div><strong>全屏游戏自动切换</strong><small>检测到全屏游戏时自动使用“游戏增强”</small></div>
-                <label class="switch"><input type="checkbox" id="setGameAuto" checked><span></span></label>
+                <label class="switch"><input type="checkbox" id="setGameAuto" data-setting="auto_game_mode"><span></span></label>
               </div>
             </section>
 
@@ -408,11 +410,11 @@
               </div>
               <div class="setting-row">
                 <div><strong>暂停或退出时恢复灯光</strong><small>回到开始同步前的颜色和亮度</small></div>
-                <label class="switch"><input type="checkbox" id="setRestore" checked><span></span></label>
+                <label class="switch"><input type="checkbox" id="setRestore" data-setting="restore_on_stop" checked><span></span></label>
               </div>
               <div class="setting-row">
                 <div><strong>静态画面降低刷新</strong><small>画面不变时减少控制指令，降低占用</small></div>
-                <label class="switch"><input type="checkbox" id="setIdle" checked><span></span></label>
+                <label class="switch"><input type="checkbox" id="setIdle" data-setting="idle_low_fps" checked><span></span></label>
               </div>
               <div class="setting-row">
                 <div><strong>全局快捷键</strong><small>在任何窗口下启停同步</small></div>
@@ -422,7 +424,7 @@
 
             <section class="card settings-card">
               <div class="card-head">
-                <div><h2>界面与关于</h2><p>当前为 HTML 交互原型</p></div>
+                <div><h2>界面与关于</h2><p>本地运行 · 局域网直连</p></div>
               </div>
               <div class="setting-row">
                 <div><strong>界面语言</strong><small>跟随系统或手动选择</small></div>
@@ -431,7 +433,7 @@
                   <option>English</option>
                 </select>
               </div>
-              <div class="about-row"><span>版本</span><span>v0.1.0 · HTML 原型</span></div>
+              <div class="about-row"><span>版本</span><span id="aboutVersion">v0.1.0</span></div>
               <div class="about-row"><span>控制方式</span><span>局域网直连 · 不需要云端账号</span></div>
               <div class="about-row"><span>目标平台</span><span>Windows 10/11 · macOS</span></div>
             </section>
@@ -441,12 +443,12 @@
 
       <footer class="statusbar">
         <span class="status-left"><span class="dot online"></span><span id="statusText">已连接 2 盏灯 · 等待开始同步</span></span>
-        <span class="status-right">局域网直连 · 不上传屏幕画面</span>
+        <span class="status-right" id="statusRight">局域网直连 · 不上传屏幕画面</span>
       </footer>
     </div>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

@@ -362,6 +362,12 @@ button {
   box-shadow: 0 8px 26px rgba(94, 200, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+  transform: none;
+}
+
 .btn-primary:hover {
   transform: translateY(-1px);
   box-shadow: 0 10px 30px rgba(94, 200, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.35);
@@ -706,7 +712,7 @@ body[data-sync="on"] .preview-card {
   transform: translateX(-50%);
   border-radius: 6px;
   background: linear-gradient(90deg, #232735, #555c72 22%, #7e87a1 50%, #555c72 78%, #232735);
-  box-shadow: 0 0 24px 4px rgba(139, 124, 255, 0.48);
+  box-shadow: 0 0 24px 4px var(--lamp-glow, rgba(139, 124, 255, 0.48));
 }
 
 .lightbar-core {
@@ -724,14 +730,18 @@ body[data-sync="on"] .preview-card {
   inset: 38px 2% 30px;
   z-index: 0;
   border-radius: 28px;
-  background: #8b7cff;
+  background: var(--lamp-color, #8b7cff);
   opacity: 0.48;
   filter: blur(32px);
   transition: background 0.4s ease, opacity 0.4s ease;
 }
 
 .monitor-rig[data-lamp="zones"] .backlight {
-  background: linear-gradient(90deg, #ff7a8a 0 33.4%, #8b7cff 33.4% 66.6%, #5ed0ff 66.6% 100%);
+  background: linear-gradient(
+    90deg,
+    var(--lamp-left, #ff7a8a) 0 50%,
+    var(--lamp-right, #5ed0ff) 50% 100%
+  );
 }
 
 body[data-sync="on"] .backlight {
@@ -913,7 +923,7 @@ body[data-sync="on"] .screen-caption .live-dot {
 
 .strip-preview.is-solid span:first-child {
   display: block;
-  background: linear-gradient(90deg, #ff6b8b, #8b7cff, #5ed0ff);
+  background: var(--solid-color, linear-gradient(90deg, #ff6b8b, #8b7cff, #5ed0ff));
 }
 
 .preview-foot {
@@ -1443,6 +1453,10 @@ body[data-sync="on"] .screen-caption .live-dot {
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
+.device-card.is-offline {
+  opacity: 0.72;
+}
+
 .device-head {
   display: flex;
   align-items: center;
@@ -1506,6 +1520,17 @@ body[data-sync="on"] .screen-caption .live-dot {
   color: #a7e8bf;
   font-size: 11px;
   white-space: nowrap;
+}
+
+.pill-online.is-offline {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--muted);
+}
+
+.pill-online.is-offline .dot {
+  background: var(--faint);
+  box-shadow: none;
 }
 
 .device-facts {
@@ -1716,6 +1741,11 @@ kbd {
 .toast.is-visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+.toast.is-error {
+  border-color: rgba(255, 107, 139, 0.35);
+  background: rgba(42, 19, 28, 0.97);
 }
 
 /* ---------- 动画 ---------- */
