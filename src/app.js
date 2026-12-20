@@ -254,7 +254,7 @@
 
     const badge = $("#fpsBadge");
     if (running && app.sync.fps > 0) badge.textContent = `${app.sync.fps.toFixed(1)} fps`;
-    else badge.textContent = app.config.mode === "game" ? "高响应模式" : "目标 20 fps";
+    else badge.textContent = app.config.mode === "game" ? "高响应模式" : "目标 10 fps";
 
     updateDeviceControls();
   }
@@ -401,7 +401,7 @@
       tile.setAttribute("aria-checked", String(active));
     });
     if (!app.sync.running || app.sync.fps <= 0) {
-      $("#fpsBadge").textContent = app.config.mode === "game" ? "高响应模式" : "目标 20 fps";
+      $("#fpsBadge").textContent = app.config.mode === "game" ? "高响应模式" : "目标 10 fps";
     }
   }
 
@@ -445,8 +445,28 @@
 
   /* ---------- 预览渲染 ---------- */
 
+  function adjustPreviewColor(hex, brightnessScale = 1) {
+    const clean = String(hex || "").replace("#", "");
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return "#8b7cff";
+    const r0 = parseInt(clean.slice(0, 2), 16);
+    const g0 = parseInt(clean.slice(2, 4), 16);
+    const b0 = parseInt(clean.slice(4, 6), 16);
+    const gray = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+    const saturation = app.config.saturation / 100;
+    const scale = (app.config.brightness / 100) * brightnessScale;
+    const convert = (value) => clamp(Math.round((gray + (value - gray) * saturation) * scale), 0, 255);
+    return (
+      "#" +
+      [convert(r0), convert(g0), convert(b0)]
+        .map((value) => value.toString(16).padStart(2, "0"))
+        .join("")
+    );
+  }
+
   function renderPreview(payload) {
     if (!payload) return;
+    // 窗口在后台（比如正在全屏打游戏）时只更新灯，不重绘预览，避免 WebView 抢占资源。
+    if (isTauri && !document.hasFocus()) return;
     app.preview = payload;
 
     const stripWrap = $("#stripPreview");
@@ -455,7 +475,7 @@
     stripWrap.classList.toggle("is-solid", solid);
     let spans = $$("span", stripWrap);
     if (solid) {
-      stripWrap.style.setProperty("--solid-color", colors[0] || "#8b7cff");
+      stripWrap.style.setProperty("--solid-color", adjustPreviewColor(colors[0] || "#8b7cff"));
     } else {
       while (spans.length < colors.length) {
         const span = document.createElement("span");
@@ -465,7 +485,9 @@
       while (spans.length > colors.length) {
         spans.pop().remove();
       }
-      colors.forEach((color, index) => spans[index].style.setProperty("--c", color));
+      colors.forEach((color, index) =>
+        spans[index].style.setProperty("--c", adjustPreviewColor(color))
+      );
     }
 
     const rig = $("#monitorRig");

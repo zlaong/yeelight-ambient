@@ -582,8 +582,8 @@ fn run_sync_loop(
             }
         }
 
-        // ----- 预览事件（约 5 次/秒，降低界面重绘和 GPU 占用）-----
-        if last_preview_emit.elapsed() >= Duration::from_millis(200) {
+        // ----- 预览事件（约 2.5 次/秒，降低界面重绘和 GPU 占用）-----
+        if last_preview_emit.elapsed() >= Duration::from_millis(400) {
             let strip_preview = if config.strip_mapping == "solid" {
                 vec![color_hex(average_color(&strip_smooth))]
             } else {

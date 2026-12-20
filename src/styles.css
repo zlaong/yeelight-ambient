@@ -916,8 +916,6 @@ body[data-sync="on"] .screen-caption .live-dot {
   flex: 1;
   border-radius: 999px;
   background: var(--c);
-  filter: brightness(var(--preview-brightness)) saturate(var(--preview-saturation));
-  transition: background 0.3s ease, filter 0.2s ease;
 }
 
 .strip-preview.is-solid span {

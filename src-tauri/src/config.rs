@@ -53,9 +53,9 @@ impl SyncConfig {
 
     pub fn target_fps(&self) -> u32 {
         if self.mode == "game" {
-            30
-        } else {
             20
+        } else {
+            10
         }
     }
 }
