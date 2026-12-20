@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Yeelight Ambient</title>
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body data-sync="off">
   <div class="app">
@@ -203,10 +203,14 @@
                   </div>
                 </div>
 
-                <div class="map-device">
+                <div class="map-device" id="mapStripDevice" data-device="strip">
                   <div class="map-device-head">
                     <span class="device-swatch" style="--swatch:#ff6b8b"></span>
                     <div><strong>幻彩灯带</strong><small id="mapStripMeta">strip8 · 192.168.50.138</small></div>
+                    <label class="sync-check" title="取消勾选后同步时跳过幻彩灯带">
+                      <input type="checkbox" id="syncStripEnabled" checked>
+                      <span>同步</span>
+                    </label>
                     <span class="dot online" id="mapStripDot" title="在线"></span>
                   </div>
                   <select class="field-select" id="stripMapping" aria-label="灯带映射方式">
@@ -222,10 +226,14 @@
                   </div>
                 </div>
 
-                <div class="map-device">
+                <div class="map-device" id="mapLampDevice" data-device="lamp">
                   <div class="map-device-head">
                     <span class="device-swatch" style="--swatch:#8b7cff"></span>
                     <div><strong>屏幕挂灯 Pro</strong><small id="mapLampMeta">lamp15 · 192.168.50.35</small></div>
+                    <label class="sync-check" title="取消勾选后同步时跳过屏幕挂灯">
+                      <input type="checkbox" id="syncLampEnabled" checked>
+                      <span>同步</span>
+                    </label>
                     <span class="dot online" id="mapLampDot" title="在线"></span>
                   </div>
                   <select class="field-select" id="lampMapping" aria-label="挂灯背光映射方式">
@@ -456,6 +464,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

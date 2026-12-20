@@ -93,10 +93,21 @@ impl SyncController {
             }
         }
 
-        let strip_device = devices.iter().find(|d| d.kind == "strip").cloned();
-        let lamp_device = devices.iter().find(|d| d.kind == "lamp").cloned();
+        if !config.strip_enabled && !config.lamp_enabled {
+            return Err("请至少选择一盏灯参与同步".into());
+        }
+        let strip_device = if config.strip_enabled {
+            devices.iter().find(|d| d.kind == "strip").cloned()
+        } else {
+            None
+        };
+        let lamp_device = if config.lamp_enabled {
+            devices.iter().find(|d| d.kind == "lamp").cloned()
+        } else {
+            None
+        };
         if strip_device.is_none() && lamp_device.is_none() {
-            return Err("没有发现可用的 Yeelight 设备，请先确认灯已开机并开启局域网控制".into());
+            return Err("已选择的灯具不在线，请重新扫描或勾选其他灯".into());
         }
 
         let mut errors: Vec<String> = Vec::new();

@@ -84,8 +84,10 @@
     display_id: null,
     mode: "screen",
     strip_mapping: "segments",
+    strip_enabled: true,
     strip_boundaries: defaultStripBoundaries(),
     lamp_mapping: "solid",
+    lamp_enabled: true,
     brightness: 80,
     saturation: 120,
     smooth: 45,
@@ -125,8 +127,10 @@
       display_id: settings.display_id == null ? null : Number(settings.display_id),
       mode: settings.mode === "game" ? "game" : "screen",
       strip_mapping: settings.strip_mapping === "solid" ? "solid" : "segments",
+      strip_enabled: settings.strip_enabled !== false,
       strip_boundaries: normalizeBoundaries(settings.strip_boundaries),
       lamp_mapping: settings.lamp_mapping === "zones" ? "zones" : "solid",
+      lamp_enabled: settings.lamp_enabled !== false,
       brightness: clamp(num(settings.brightness, 80), 10, 100),
       saturation: clamp(num(settings.saturation, 120), 80, 160),
       smooth: clamp(num(settings.smooth, 45), 0, 100),
@@ -256,26 +260,37 @@
 
   /* ---------- 同步状态渲染 ---------- */
 
+  function deviceLocked(kind) {
+    if (!app.sync.running) return false;
+    return kind === "strip" ? app.config.strip_enabled !== false : app.config.lamp_enabled !== false;
+  }
+
   function updateDeviceControls() {
-    const locked = app.sync.running;
+    const stripLocked = deviceLocked("strip");
+    const lampLocked = deviceLocked("lamp");
     const stripOnline = isDeviceOnline("strip");
     const lampOnline = isDeviceOnline("lamp");
 
+    const stripEnabled = $("#syncStripEnabled");
+    if (stripEnabled) stripEnabled.disabled = app.sync.running;
+    const lampEnabled = $("#syncLampEnabled");
+    if (lampEnabled) lampEnabled.disabled = app.sync.running;
+
     const stripPower = $("#stripPower");
     const stripBright = $("#stripBright");
-    stripPower.disabled = locked || !stripOnline;
-    stripBright.disabled = locked || !stripOnline || !stripPower.checked;
+    stripPower.disabled = stripLocked || !stripOnline;
+    stripBright.disabled = stripLocked || !stripOnline || !stripPower.checked;
 
     const lampBacklight = $("#lampBacklight");
     const lampBright = $("#lampBright");
-    lampBacklight.disabled = locked || !lampOnline;
-    lampBright.disabled = locked || !lampOnline || !lampBacklight.checked;
+    lampBacklight.disabled = lampLocked || !lampOnline;
+    lampBright.disabled = lampLocked || !lampOnline || !lampBacklight.checked;
 
     const lampMainPower = $("#lampMainPower");
-    lampMainPower.disabled = locked || !lampOnline;
+    lampMainPower.disabled = lampLocked || !lampOnline;
 
     const quickMain = $("#mainLightSwitch");
-    quickMain.disabled = locked || !lampOnline;
+    quickMain.disabled = lampLocked || !lampOnline;
 
     syncLampTempState();
 
@@ -416,7 +431,7 @@
   function syncLampTempState() {
     const lampOnline = isDeviceOnline("lamp");
     const mainPower = $("#lampMainPower");
-    const enabled = lampOnline && !app.sync.running && mainPower && mainPower.checked;
+    const enabled = lampOnline && !deviceLocked("lamp") && mainPower && mainPower.checked;
     const field = $("#lampTempField");
     const range = $("#lampTemp");
     if (field) field.classList.toggle("is-disabled-field", !enabled);
@@ -479,8 +494,19 @@
     $("#lampMapping").value = app.config.lamp_mapping;
 
     const solid = app.config.strip_mapping === "solid";
+    const stripEnabled = app.config.strip_enabled !== false;
+    const lampEnabled = app.config.lamp_enabled !== false;
+    const stripCheck = $("#syncStripEnabled");
+    if (stripCheck) stripCheck.checked = stripEnabled;
+    const lampCheck = $("#syncLampEnabled");
+    if (lampCheck) lampCheck.checked = lampEnabled;
+    $("#mapStripDevice")?.classList.toggle("is-excluded", !stripEnabled);
+    $("#mapLampDevice")?.classList.toggle("is-excluded", !lampEnabled);
+
     $("#stripPreview").classList.toggle("is-solid", solid);
-    $("#stripMetaLabel").textContent = solid ? "幻彩灯带 · 整条单色" : "幻彩灯带 · 按屏幕边缘分段";
+    const stripSuffix = stripEnabled ? "" : " · 未参与同步";
+    $("#stripMetaLabel").textContent =
+      (solid ? "幻彩灯带 · 整条单色" : "幻彩灯带 · 按屏幕边缘分段") + stripSuffix;
     $("#stripSegCount").textContent = solid ? "整条单色" : `${segmentCount} 段`;
     $("#monitorRig").dataset.lamp = app.config.lamp_mapping === "zones" ? "zones" : "solid";
 
@@ -788,6 +814,33 @@
     }
     if (app.sync.running) pushConfigNow();
     persistSetting("lamp_mapping", app.config.lamp_mapping);
+  });
+
+  function handleSyncEnabledChange(kind, input) {
+    const key = kind === "strip" ? "strip_enabled" : "lamp_enabled";
+    const otherKey = kind === "strip" ? "lamp_enabled" : "strip_enabled";
+    const enabled = input.checked;
+    if (!enabled && app.config[otherKey] === false) {
+      input.checked = true;
+      showToast("至少保留一盏灯参与同步");
+      return;
+    }
+    app.config[key] = enabled;
+    app.settings[key] = enabled;
+    renderMappingUi();
+    if (!isTauri) {
+      showToast(enabled ? "已允许参与同步（原型演示）" : "同步时将跳过这盏灯（原型演示）");
+      return;
+    }
+    if (app.sync.running) pushConfigNow();
+    persistSetting(key, enabled);
+  }
+
+  $("#syncStripEnabled").addEventListener("change", (event) => {
+    handleSyncEnabledChange("strip", event.target);
+  });
+  $("#syncLampEnabled").addEventListener("change", (event) => {
+    handleSyncEnabledChange("lamp", event.target);
   });
 
   $("#openCalibration").addEventListener("click", async () => {
@@ -1127,7 +1180,12 @@
         segment_count: 2,
       },
     ];
-    app.settings = { ...defaults, strip_boundaries: defaultStripBoundaries() };
+    app.settings = {
+      ...defaults,
+      strip_enabled: true,
+      lamp_enabled: true,
+      strip_boundaries: defaultStripBoundaries(),
+    };
     app.config = configFromSettings(app.settings);
     applySettingsToUi();
     renderDevicesMeta();

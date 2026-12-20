@@ -228,6 +228,7 @@ fn calibration_begin(
 
     let original_config = settings.sync_config();
     let mut preview_config = original_config.clone();
+    preview_config.strip_enabled = true;
     preview_config.strip_mapping = "segments".into();
     preview_config.strip_boundaries = settings.strip_boundaries.clone();
     preview_config.calibration_palette = true;
@@ -296,6 +297,7 @@ fn calibration_preview(state: State<'_, AppState>, boundaries: Vec<f32>) -> Resu
         .lock()
         .map_err(|_| "设置锁失败".to_string())?
         .sync_config();
+    config.strip_enabled = true;
     config.strip_mapping = "segments".into();
     config.strip_boundaries = normalized;
     config.calibration_palette = true;
@@ -490,8 +492,10 @@ fn update_setting(
         key.as_str(),
         "mode"
             | "strip_mapping"
+            | "strip_enabled"
             | "strip_boundaries"
             | "lamp_mapping"
+            | "lamp_enabled"
             | "brightness"
             | "saturation"
             | "smooth"

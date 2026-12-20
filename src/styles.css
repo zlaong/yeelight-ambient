@@ -1169,6 +1169,69 @@ body[data-sync="on"] .screen-caption .live-dot {
   font-size: 11px;
 }
 
+.sync-check {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  color: var(--text-soft);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sync-check input {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sync-check input:checked {
+  border-color: rgba(139, 147, 255, 0.75);
+  background: linear-gradient(135deg, #8b93ff, #5ec8ff);
+}
+
+.sync-check input:checked::after {
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 4px;
+  height: 8px;
+  border: solid #08101d;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.sync-check input:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.map-device.is-excluded .device-swatch {
+  box-shadow: none;
+  opacity: 0.35;
+}
+
+.map-device.is-excluded .map-device-head strong,
+.map-device.is-excluded .map-device-head small,
+.map-device.is-excluded .sync-check {
+  color: var(--muted);
+}
+
+.map-device.is-excluded .field-select {
+  opacity: 0.72;
+}
+
 .strip-calibration {
   display: flex;
   align-items: center;

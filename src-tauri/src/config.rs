@@ -7,6 +7,10 @@ pub const STRIP_SEGMENTS: usize = 8;
 pub const MAX_BOUNDARY_PCT: f32 = 120.0;
 const MIN_BOUNDARY_GAP: f32 = 0.1;
 
+fn default_true() -> bool {
+    true
+}
+
 pub fn default_strip_boundaries() -> Vec<f32> {
     (0..=STRIP_SEGMENTS)
         .map(|index| ((index as f32) * 100.0 / STRIP_SEGMENTS as f32 * 10.0).round() / 10.0)
@@ -43,12 +47,16 @@ pub struct SyncConfig {
     pub display_id: Option<u32>,
     pub mode: String,
     pub strip_mapping: String,
+    #[serde(default = "default_true")]
+    pub strip_enabled: bool,
     #[serde(default = "default_strip_boundaries")]
     pub strip_boundaries: Vec<f32>,
     /// 校准预览模式：不抓屏，直接输出 8 段固定高对比校准色，避免抓屏开销和色彩偏差。
     #[serde(default)]
     pub calibration_palette: bool,
     pub lamp_mapping: String,
+    #[serde(default = "default_true")]
+    pub lamp_enabled: bool,
     pub brightness: u32,
     pub saturation: u32,
     pub smooth: u32,
@@ -61,9 +69,11 @@ impl Default for SyncConfig {
             display_id: None,
             mode: "screen".into(),
             strip_mapping: "segments".into(),
+            strip_enabled: true,
             strip_boundaries: default_strip_boundaries(),
             calibration_palette: false,
             lamp_mapping: "solid".into(),
+            lamp_enabled: true,
             brightness: 80,
             saturation: 120,
             smooth: 45,
@@ -115,9 +125,13 @@ pub struct Settings {
     pub display_id: Option<u32>,
     pub mode: String,
     pub strip_mapping: String,
+    #[serde(default = "default_true")]
+    pub strip_enabled: bool,
     #[serde(default = "default_strip_boundaries")]
     pub strip_boundaries: Vec<f32>,
     pub lamp_mapping: String,
+    #[serde(default = "default_true")]
+    pub lamp_enabled: bool,
     pub brightness: u32,
     pub saturation: u32,
     pub smooth: u32,
@@ -136,8 +150,10 @@ impl Default for Settings {
             display_id: None,
             mode: "screen".into(),
             strip_mapping: "segments".into(),
+            strip_enabled: true,
             strip_boundaries: default_strip_boundaries(),
             lamp_mapping: "solid".into(),
+            lamp_enabled: true,
             brightness: 80,
             saturation: 120,
             smooth: 45,
@@ -176,9 +192,11 @@ impl Settings {
             display_id: self.display_id,
             mode: self.mode.clone(),
             strip_mapping: self.strip_mapping.clone(),
+            strip_enabled: self.strip_enabled,
             strip_boundaries: self.strip_boundaries.clone(),
             calibration_palette: false,
             lamp_mapping: self.lamp_mapping.clone(),
+            lamp_enabled: self.lamp_enabled,
             brightness: self.brightness,
             saturation: self.saturation,
             smooth: self.smooth,
@@ -192,8 +210,10 @@ impl Settings {
         self.display_id = cfg.display_id;
         self.mode = cfg.mode;
         self.strip_mapping = cfg.strip_mapping;
+        self.strip_enabled = cfg.strip_enabled;
         self.strip_boundaries = cfg.strip_boundaries;
         self.lamp_mapping = cfg.lamp_mapping;
+        self.lamp_enabled = cfg.lamp_enabled;
         self.brightness = cfg.brightness;
         self.saturation = cfg.saturation;
         self.smooth = cfg.smooth;
@@ -207,6 +227,8 @@ impl Settings {
             "auto_game_mode" => self.auto_game_mode = bool_value(value, key)?,
             "restore_on_stop" => self.restore_on_stop = bool_value(value, key)?,
             "idle_low_fps" => self.idle_low_fps = bool_value(value, key)?,
+            "strip_enabled" => self.strip_enabled = bool_value(value, key)?,
+            "lamp_enabled" => self.lamp_enabled = bool_value(value, key)?,
             "language" => self.language = str_value(value, key)?,
             "display_id" => {
                 self.display_id = if value.is_null() {
@@ -220,9 +242,11 @@ impl Settings {
                 let cfg = SyncConfig {
                     mode: if key == "mode" { text.clone() } else { self.mode.clone() },
                     strip_mapping: if key == "strip_mapping" { text.clone() } else { self.strip_mapping.clone() },
+                    strip_enabled: self.strip_enabled,
                     strip_boundaries: self.strip_boundaries.clone(),
                     calibration_palette: false,
                     lamp_mapping: if key == "lamp_mapping" { text.clone() } else { self.lamp_mapping.clone() },
+                    lamp_enabled: self.lamp_enabled,
                     display_id: self.display_id,
                     brightness: self.brightness,
                     saturation: self.saturation,
@@ -301,6 +325,19 @@ mod tests {
         assert_eq!(config.brightness, 100);
         assert_eq!(config.display_id, Some(2));
         assert!(settings.set_value("unknown", &json!(1)).is_err());
+    }
+
+    #[test]
+    fn sync_device_selection_defaults_true_and_persists() {
+        let defaults = Settings::default();
+        assert!(defaults.strip_enabled);
+        assert!(defaults.lamp_enabled);
+        let mut settings = Settings::default();
+        settings.set_value("lamp_enabled", &json!(false)).unwrap();
+        assert!(!settings.lamp_enabled);
+        assert!(settings.sync_config().lamp_enabled == false);
+        assert!(settings.sync_config().strip_enabled);
+        assert!(settings.set_value("strip_enabled", &json!("x")).is_err());
     }
 
     #[test]
