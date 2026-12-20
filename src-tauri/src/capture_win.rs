@@ -54,6 +54,9 @@ struct GpuCapture {
     interval: Duration,
     next_frame: Instant,
     last_raw: Option<Vec<u8>>,
+    initial_gdi: Option<GdiCapture>,
+    empty_logged: bool,
+    first_frame_logged: bool,
 }
 
 fn create_texture(
@@ -88,7 +91,7 @@ fn create_texture(
 }
 
 impl GpuCapture {
-    fn open(fps: u32) -> Result<Self, String> {
+    fn open(display_id: Option<u32>, fps: u32) -> Result<Self, String> {
         unsafe {
             let factory: IDXGIFactory1 =
                 CreateDXGIFactory1().map_err(|e| format!("创建 DXGI 工厂失败：{e}"))?;
@@ -184,6 +187,7 @@ impl GpuCapture {
             capture_log(&format!(
                 "DXGI GPU 抓屏已启用：{src_width}x{src_height} -> {stage_width}x{stage_height}（mip {mip_level}）"
             ));
+            let initial_gdi = GdiCapture::open_with_log(display_id, fps, false).ok();
             let interval = Duration::from_millis(1000 / fps.clamp(1, 30) as u64);
             Ok(Self {
                 device,
@@ -198,6 +202,9 @@ impl GpuCapture {
                 interval,
                 next_frame: Instant::now(),
                 last_raw: None,
+                initial_gdi,
+                empty_logged: false,
+                first_frame_logged: false,
             })
         }
     }
@@ -216,6 +223,16 @@ impl GpuCapture {
                     return Err("桌面复制会话失效（锁屏或显示模式切换）".into());
                 }
                 Err(error) => return Err(format!("AcquireNextFrame 失败：{error}")),
+            }
+
+            // LastPresentTime == 0 表示桌面自上次抓取后没有新画面，纹理内容不可用，直接忽略。
+            if frame_info.LastPresentTime == 0 && frame_info.AccumulatedFrames == 0 {
+                let _ = self.duplication.ReleaseFrame();
+                if !self.empty_logged {
+                    self.empty_logged = true;
+                    capture_log("DXGI 返回空帧（桌面暂时无更新），先沿用上一帧或 GDI 初始帧");
+                }
+                return Ok(None);
             }
 
             let capture_result = (|| -> Result<Option<Vec<u8>>, String> {
@@ -257,6 +274,20 @@ impl GpuCapture {
                 Ok(Some(raw))
             })();
             let _ = self.duplication.ReleaseFrame();
+            if let Ok(Some(ref raw)) = capture_result {
+                if !self.first_frame_logged {
+                    self.first_frame_logged = true;
+                    let non_zero = raw.iter().filter(|byte| **byte != 0).count();
+                    capture_log(&format!(
+                        "首个 DXGI 有效帧：LastPresentTime={} AccumulatedFrames={} 非零字节={}/{} 首像素={:?}",
+                        frame_info.LastPresentTime,
+                        frame_info.AccumulatedFrames,
+                        non_zero,
+                        raw.len(),
+                        &raw[..raw.len().min(4)]
+                    ));
+                }
+            }
             capture_result
         }
     }
@@ -273,8 +304,19 @@ impl GpuCapture {
         }
         self.next_frame = next;
 
+        if self.last_raw.is_none() {
+            if let Some(gdi) = self.initial_gdi.as_mut() {
+                if let Ok(seed) = gdi.recv_timeout(Duration::from_millis(50)) {
+                    self.last_raw = Some(seed.raw);
+                    self.initial_gdi = None;
+                    capture_log("已用 GDI 抓取初始帧（等待 DXGI 首个有效帧）");
+                }
+            }
+        }
+
         match self.try_capture() {
             Ok(Some(raw)) => {
+                self.initial_gdi = None;
                 self.last_raw = Some(raw.clone());
                 Ok(CapturedFrame {
                     width: self.stage_width,
@@ -315,7 +357,11 @@ struct GdiCapture {
 }
 
 impl GdiCapture {
-    fn open(_display_id: Option<u32>, fps: u32) -> Result<Self, String> {
+    fn open(display_id: Option<u32>, fps: u32) -> Result<Self, String> {
+        Self::open_with_log(display_id, fps, true)
+    }
+
+    fn open_with_log(_display_id: Option<u32>, fps: u32, log_enabled: bool) -> Result<Self, String> {
         let src_width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
         let src_height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
         let screen_dc = unsafe { GetDC(None) };
@@ -372,9 +418,11 @@ impl GdiCapture {
         unsafe {
             SetStretchBltMode(mem_dc, COLORONCOLOR);
         }
-        capture_log(&format!(
-            "GDI 抓屏已启用：{src_width}x{src_height} -> {width}x{height}"
-        ));
+        if log_enabled {
+            capture_log(&format!(
+                "GDI 抓屏已启用：{src_width}x{src_height} -> {width}x{height}"
+            ));
+        }
         let interval = Duration::from_millis(1000 / fps.clamp(1, 30) as u64);
         Ok(Self {
             screen_dc,
@@ -457,7 +505,7 @@ pub struct CaptureSession {
 
 impl CaptureSession {
     pub fn open(display_id: Option<u32>, fps: u32) -> Result<Self, String> {
-        match GpuCapture::open(fps) {
+        match GpuCapture::open(display_id, fps) {
             Ok(gpu) => Ok(Self {
                 gpu: Some(gpu),
                 gdi: None,
