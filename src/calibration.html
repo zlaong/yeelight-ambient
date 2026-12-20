@@ -19,8 +19,8 @@
     <header class="cal-head">
       <div class="cal-title-wrap">
         <div class="cal-kicker">灯带分段校准</div>
-        <h1 id="calTitle">把 8 段灯带精准对应到屏幕周长</h1>
-        <p class="cal-sub">0% 在左上角，顺时针绕一圈回到左上为 100%；奇数段亮红/黄/绿/紫，偶数段熄灭，亮一段黑一段更好对照。</p>
+        <h1 id="calTitle">拖动终点，把 8 段灯带对齐到屏幕周长</h1>
+        <p class="cal-sub">0% 在左上角，顺时针绕一圈回到左上为 100%；中间 7 段自动均分，只调灯带终点即可。终点超过 100% 表示多绕一点，小于 100% 表示末尾留空。</p>
       </div>
       <div class="cal-head-side">
         <span class="cal-live" id="calLive"><span class="live-mark"></span><span id="calLiveText">实时预览中（原型）</span></span>
@@ -31,7 +31,7 @@
     <section class="ruler-section" aria-label="屏幕周长展开标尺">
       <div class="ruler-caption">
         <span>屏幕周长展开标尺</span>
-        <span class="ruler-legend"><i class="legend-dot"></i>亮一段黑一段 · 拖动白色手柄 · <kbd>Shift</kbd> 0.1% · <kbd>Alt</kbd> 5%</span>
+        <span class="ruler-legend"><i class="legend-dot"></i>拖动终点手柄 · 中间自动均分 · <kbd>Shift</kbd> 0.1% · <kbd>Alt</kbd> 5%</span>
       </div>
       <div class="ruler-area">
         <div class="ruler-track" id="rulerTrack">
@@ -44,8 +44,25 @@
       </div>
     </section>
 
-    <section class="boundary-section" aria-label="边界数值">
-      <div class="boundary-grid" id="boundaryGrid"></div>
+    <section class="endpoint-section" aria-label="灯带终点">
+      <div class="endpoint-row">
+        <div class="endpoint-fact">
+          <span>起点</span>
+          <strong>0.0% <small>左上角固定</small></strong>
+        </div>
+        <div class="endpoint-fact">
+          <span>中间 7 段</span>
+          <strong>自动均分</strong>
+        </div>
+        <label class="endpoint-field" id="endpointField">
+          <span class="endpoint-label">灯带终点 <small>对应屏幕周长总长度</small></span>
+          <span class="endpoint-input-wrap">
+            <input id="endpointInput" type="number" inputmode="decimal" step="0.5" min="10" max="120" value="95.0" aria-label="灯带终点（屏幕周长百分比）">
+            <span class="endpoint-unit">%</span>
+          </span>
+        </label>
+      </div>
+      <div class="endpoint-hint" id="endpointHint">中间 7 段自动均分 · 每段 11.9% · 总覆盖 0.0% → 95.0%</div>
     </section>
 
     <section class="info-section">
@@ -70,8 +87,7 @@
       <div class="preset-group">
         <button class="cal-btn ghost" type="button" id="presetEven">均分 0–100%</button>
         <button class="cal-btn ghost" type="button" id="preset95">均分 0–95%</button>
-        <button class="cal-btn ghost" type="button" id="presetReverse">反转顺序</button>
-        <button class="cal-btn ghost" type="button" id="presetReset">恢复默认</button>
+        <button class="cal-btn ghost" type="button" id="preset105">均分 0–105%</button>
       </div>
       <div class="action-group">
         <button class="cal-btn ghost" type="button" id="btnCancel">取消</button>

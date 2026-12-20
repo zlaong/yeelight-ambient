@@ -384,6 +384,27 @@ kbd {
   background: #e6e9ff;
 }
 
+.handle.is-locked {
+  width: 12px;
+  cursor: default;
+  pointer-events: none;
+}
+
+.handle.is-locked::before {
+  width: 3px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: 0 0 0 1.5px rgba(6, 9, 14, 0.75);
+}
+
+.handle.is-locked.is-start::before {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.handle-end {
+  z-index: 6;
+}
+
 .handle.is-active::before {
   background: #9aa6ff;
   box-shadow: 0 0 0 2px #fff, 0 0 0 6px rgba(139, 147, 255, 0.24);
@@ -445,52 +466,89 @@ kbd {
   white-space: nowrap;
 }
 
-/* ---------- 9 个边界数值 ---------- */
+/* ---------- 终点设置 ---------- */
 
-.boundary-section {
-  margin-top: 10px;
+.endpoint-section {
+  margin-top: 12px;
 }
 
-.boundary-grid {
+.endpoint-row {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.endpoint-fact {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 6px;
+  gap: 3px;
+  min-width: 132px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.024);
 }
 
-.bd-field {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.bd-label {
-  overflow: hidden;
+.endpoint-fact span {
   color: var(--muted);
+  font-size: 10.5px;
+}
+
+.endpoint-fact strong {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.endpoint-fact small {
+  color: var(--faint);
   font-size: 10px;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 400;
 }
 
-.bd-field.is-edge-of-selected .bd-label {
-  color: #cfd5ff;
+.endpoint-field {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 200px;
+  max-width: 290px;
+  margin-left: auto;
+  cursor: text;
 }
 
-.bd-input-wrap {
+.endpoint-label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.endpoint-label small {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.endpoint-input-wrap {
   position: relative;
 }
 
-.bd-input-wrap input {
+.endpoint-input-wrap input {
   width: 100%;
-  height: 30px;
-  padding: 0 15px 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  height: 36px;
+  padding: 0 24px 0 12px;
+  border: 1px solid rgba(139, 147, 255, 0.42);
+  border-radius: 10px;
   background: #090c13;
   color: var(--text);
-  font-size: 11.5px;
-  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
   outline: none;
   appearance: textfield;
   -moz-appearance: textfield;
@@ -498,39 +556,42 @@ kbd {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.bd-input-wrap input::-webkit-outer-spin-button,
-.bd-input-wrap input::-webkit-inner-spin-button {
+.endpoint-input-wrap input::-webkit-outer-spin-button,
+.endpoint-input-wrap input::-webkit-inner-spin-button {
   margin: 0;
   -webkit-appearance: none;
 }
 
-.bd-input-wrap input:hover {
-  border-color: rgba(255, 255, 255, 0.15);
+.endpoint-input-wrap input:hover {
+  border-color: rgba(139, 147, 255, 0.65);
 }
 
-.bd-input-wrap input:focus {
-  border-color: rgba(139, 147, 255, 0.7);
-  box-shadow: 0 0 0 3px rgba(139, 147, 255, 0.13);
+.endpoint-input-wrap input:focus {
+  border-color: rgba(139, 147, 255, 0.85);
+  box-shadow: 0 0 0 3px rgba(139, 147, 255, 0.14);
 }
 
-.bd-field.is-active .bd-input-wrap input {
-  border-color: rgba(139, 147, 255, 0.7);
-  box-shadow: 0 0 0 2px rgba(139, 147, 255, 0.14);
+.endpoint-field.is-invalid .endpoint-input-wrap input {
+  border-color: rgba(255, 107, 139, 0.75);
+  box-shadow: 0 0 0 2px rgba(255, 107, 139, 0.14);
 }
 
-.bd-field.is-invalid .bd-input-wrap input {
-  border-color: rgba(255, 107, 139, 0.7);
-  box-shadow: 0 0 0 2px rgba(255, 107, 139, 0.12);
-}
-
-.bd-unit {
+.endpoint-unit {
   position: absolute;
   top: 50%;
-  right: 5px;
+  right: 10px;
   transform: translateY(-50%);
   color: var(--faint);
-  font-size: 10px;
+  font-size: 11px;
   pointer-events: none;
+}
+
+.endpoint-hint {
+  margin-top: 8px;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- 状态与实时预览 ---------- */

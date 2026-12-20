@@ -9,8 +9,7 @@
     isTauri && native.event && typeof native.event.listen === "function" ? native.event.listen : null;
   const SVG_NS = "http://www.w3.org/2000/svg";
   const RULER_MAX = 120;
-  const BOUNDARY_LABELS = ["起点", "分界1", "分界2", "分界3", "分界4", "分界5", "分界6", "分界7", "终点"];
-  const HANDLE_LABELS = ["灯带起点", "分界 1", "分界 2", "分界 3", "分界 4", "分界 5", "分界 6", "分界 7", "灯带终点"];
+  const MIN_END = 10;
 
   // 8 段校准色：亮一段、黑一段。奇数段用红/黄/绿/紫四个差距很大的纯色，偶数段熄灭当分隔。
   const SEGMENT_COLORS = [
@@ -77,12 +76,13 @@
     return `rgb(${Math.round(color[0])} ${Math.round(color[1])} ${Math.round(color[2])})`;
   }
 
-  // 浏览器原型用 0–95% 演示“末尾留空 5%”；真实应用先按默认 0–100% 占位，读取设置后立即替换。
-  const initialBounds = isTauri ? evenBounds(100) : evenBounds(95);
+  // 灯带物理上均分 8 段，软件只需要决定“灯带终点”铺到屏幕周长的哪里；中间 7 段自动均分。
+  // 浏览器原型用 0–95% 演示“末尾留空 5%”；真实应用先按默认 100% 占位，读取设置后立即替换。
+  const initialEnd = isTauri ? 100 : 95;
   const state = {
-    bounds: [...initialBounds],
-    saved: [...initialBounds],
-    activeBoundary: 8,
+    end: initialEnd,
+    bounds: evenBounds(initialEnd),
+    savedEnd: initialEnd,
     selectedSegment: 7,
     dragging: null,
   };
@@ -409,14 +409,15 @@
       const pct = mod100(value);
       const a = bandTickPoint(pct, tickOuter);
       const b = bandTickPoint(pct, tickInner);
+      const isEnd = index === 8;
       svg.appendChild(
         svgEl("line", {
           x1: a.x.toFixed(1),
           y1: a.y.toFixed(1),
           x2: b.x.toFixed(1),
           y2: b.y.toFixed(1),
-          stroke: index === state.activeBoundary ? "#ffffff" : "rgba(255,255,255,0.86)",
-          "stroke-width": index === state.activeBoundary ? 3 : 2,
+          stroke: isEnd ? "#ffffff" : "rgba(255,255,255,0.78)",
+          "stroke-width": isEnd ? 3 : 2,
           "stroke-linecap": "round",
         })
       );
@@ -452,126 +453,110 @@
     }
   }
 
-  /* ---------- 标尺、手柄、数值框 ---------- */
+  /* ---------- 标尺、终点手柄、终点数值 ---------- */
 
   const handlesEl = $("#rulerHandles");
   const handleEls = [];
   const bubbles = [];
-  const inputEls = [];
+  let endInput = null;
 
   function createHandles() {
     for (let i = 0; i <= 8; i += 1) {
-      const handle = document.createElement("button");
-      handle.type = "button";
-      handle.className = "handle";
-      handle.dataset.boundary = String(i);
-      handle.setAttribute("role", "slider");
-      handle.setAttribute("aria-label", HANDLE_LABELS[i]);
-      handle.setAttribute("aria-orientation", "horizontal");
-      handle.setAttribute("aria-valuemin", "0");
-      handle.setAttribute("aria-valuemax", String(RULER_MAX));
-      handle.addEventListener("pointerdown", (event) => startDrag(event, i));
-      handle.addEventListener("focus", () => {
-        state.activeBoundary = i;
-        state.selectedSegment = Math.min(i, 7);
-        renderAll();
-      });
-      handle.addEventListener("keydown", (event) => handleKeydown(event, i));
-      handlesEl.appendChild(handle);
-      handleEls.push(handle);
+      if (i === 8) {
+        const handle = document.createElement("button");
+        handle.type = "button";
+        handle.className = "handle handle-end";
+        handle.dataset.boundary = "8";
+        handle.setAttribute("role", "slider");
+        handle.setAttribute("aria-label", "灯带终点");
+        handle.setAttribute("aria-orientation", "horizontal");
+        handle.setAttribute("aria-valuemin", String(MIN_END));
+        handle.setAttribute("aria-valuemax", String(RULER_MAX));
+        handle.addEventListener("pointerdown", (event) => startDrag(event));
+        handle.addEventListener("keydown", handleKeydown);
+        handlesEl.appendChild(handle);
+        handleEls.push(handle);
+      } else {
+        const mark = document.createElement("span");
+        mark.className = `handle is-locked${i === 0 ? " is-start" : ""}`;
+        mark.dataset.boundary = String(i);
+        mark.setAttribute("aria-hidden", "true");
+        handlesEl.appendChild(mark);
+        handleEls.push(mark);
+      }
     }
     const bubble = document.createElement("div");
     bubble.className = "handle-value";
-    bubble.hidden = true;
     handlesEl.appendChild(bubble);
     bubbles.push(bubble);
   }
 
-  function createInputs() {
-    const grid = $("#boundaryGrid");
-    for (let i = 0; i <= 8; i += 1) {
-      const field = document.createElement("label");
-      field.className = "bd-field";
-      field.dataset.boundary = String(i);
-      field.innerHTML = `<span class="bd-label">${BOUNDARY_LABELS[i]}</span><span class="bd-input-wrap"><input type="number" inputmode="decimal" step="0.5" min="0" max="${RULER_MAX}" value="0.0" aria-label="${HANDLE_LABELS[i]}（百分比）"><span class="bd-unit">%</span></span>`;
-      const input = field.querySelector("input");
-      inputEls.push(input);
-      field.addEventListener("click", () => {
-        state.activeBoundary = i;
-        state.selectedSegment = Math.min(i, 7);
-        renderAll();
-      });
-      input.addEventListener("focus", () => {
-        state.activeBoundary = i;
-        state.selectedSegment = Math.min(i, 7);
-        renderAll();
-        input.select();
-      });
-      input.addEventListener("input", () => {
-        const raw = input.value.trim();
-        const value = Number(raw);
-        const min = i === 0 ? 0 : state.bounds[i - 1] + 0.1;
-        const max = i === 8 ? RULER_MAX : state.bounds[i + 1] - 0.1;
-        if (raw === "" || !Number.isFinite(value) || value < min - 0.0001 || value > max + 0.0001) {
-          field.classList.add("is-invalid");
-          return;
-        }
-        field.classList.remove("is-invalid");
-        state.bounds[i] = round1(value);
-        appState.dirty = true;
-        renderAll();
-        schedulePreview();
-      });
-      input.addEventListener("blur", () => {
-        field.classList.remove("is-invalid");
-        input.value = fmt(state.bounds[i]);
-      });
-      input.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") input.blur();
-      });
-      grid.appendChild(field);
-    }
+  function createEndpointInput() {
+    endInput = $("#endpointInput");
+    const field = $("#endpointField");
+    if (!endInput || !field) return;
+    endInput.addEventListener("input", () => {
+      const raw = endInput.value.trim();
+      const value = Number(raw);
+      if (
+        raw === "" ||
+        !Number.isFinite(value) ||
+        value < MIN_END - 0.0001 ||
+        value > RULER_MAX + 0.0001
+      ) {
+        field.classList.add("is-invalid");
+        return;
+      }
+      field.classList.remove("is-invalid");
+      setEnd(value);
+    });
+    endInput.addEventListener("focus", () => {
+      endInput.select();
+    });
+    endInput.addEventListener("blur", () => {
+      field.classList.remove("is-invalid");
+      endInput.value = fmt(state.end);
+    });
+    endInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") endInput.blur();
+    });
   }
 
-  function clampBoundary(index, value) {
-    const min = index === 0 ? 0 : state.bounds[index - 1] + 0.1;
-    const max = index === 8 ? RULER_MAX : state.bounds[index + 1] - 0.1;
-    return round1(Math.min(max, Math.max(min, value)));
+  function clampEnd(value) {
+    return round1(Math.min(RULER_MAX, Math.max(MIN_END, value)));
   }
 
-  function setBoundary(index, value) {
-    const next = clampBoundary(index, value);
-    if (Math.abs(next - state.bounds[index]) > 0.001) {
-      state.bounds[index] = next;
-      appState.dirty = true;
-      schedulePreview();
-    }
+  function setEnd(value, markDirty = true) {
+    const next = clampEnd(value);
+    if (Math.abs(next - state.end) < 0.001) return;
+    state.end = next;
+    state.bounds = evenBounds(next);
+    if (markDirty) appState.dirty = true;
+    renderAll();
+    schedulePreview();
   }
 
-  function handleKeydown(event, index) {
+  function handleKeydown(event) {
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       const step = event.altKey ? 5 : event.shiftKey ? 0.1 : 0.5;
       const dir = event.key === "ArrowLeft" ? -1 : 1;
-      state.activeBoundary = index;
-      state.selectedSegment = Math.min(index, 7);
-      setBoundary(index, state.bounds[index] + dir * step);
-      renderAll();
-    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      setEnd(state.end + dir * step);
+    } else if (event.key === "Home") {
       event.preventDefault();
-      const next = Math.min(8, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)));
-      handleEls[next].focus();
+      setEnd(100);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setEnd(RULER_MAX);
     }
   }
 
-  function startDrag(event, index) {
+  function startDrag(event) {
     if (event.button !== undefined && event.button !== 0) return;
     event.preventDefault();
     const track = $("#rulerTrack");
     const rect = track.getBoundingClientRect();
-    state.activeBoundary = index;
-    state.selectedSegment = Math.min(index, 7);
-    state.dragging = { index, rect };
+    state.dragging = { rect };
     document.body.classList.add("is-dragging");
     renderAll();
 
@@ -580,8 +565,7 @@
       const raw = ((moveEvent.clientX - state.dragging.rect.left) / state.dragging.rect.width) * RULER_MAX;
       const step = moveEvent.altKey ? 5 : moveEvent.shiftKey ? 0.1 : 0.5;
       const snapped = Math.round(raw / step) * step;
-      setBoundary(index, snapped);
-      renderAll();
+      setEnd(snapped);
     };
     const onUp = () => {
       state.dragging = null;
@@ -595,16 +579,13 @@
     window.addEventListener("pointercancel", onUp);
   }
 
-  function renderInputs() {
-    inputEls.forEach((input, index) => {
-      const field = input.closest(".bd-field");
-      if (document.activeElement !== input) input.value = fmt(state.bounds[index]);
-      field.classList.toggle("is-active", index === state.activeBoundary);
-      field.classList.toggle(
-        "is-edge-of-selected",
-        index === state.selectedSegment || index === state.selectedSegment + 1
-      );
-    });
+  function renderEndpointControls() {
+    if (endInput && document.activeElement !== endInput) endInput.value = fmt(state.end);
+    const hint = $("#endpointHint");
+    if (hint) {
+      const span = state.end / 8;
+      hint.textContent = `中间 7 段自动均分 · 每段 ${fmt(span)}% · 总覆盖 0.0% → ${fmt(state.end)}%`;
+    }
   }
 
   function renderRuler() {
@@ -631,7 +612,6 @@
       block.innerHTML = `<span>${i + 1}</span>`;
       block.addEventListener("click", () => {
         state.selectedSegment = i;
-        state.activeBoundary = i;
         renderAll();
       });
       segmentsEl.appendChild(block);
@@ -657,15 +637,16 @@
     handleEls.forEach((handle, index) => {
       const leftPercent = (state.bounds[index] / RULER_MAX) * 100;
       handle.style.left = `${leftPercent}%`;
-      handle.classList.toggle("is-active", index === state.activeBoundary);
-      handle.setAttribute("aria-valuenow", fmt(state.bounds[index]));
-      handle.setAttribute("aria-valuetext", `${fmt(state.bounds[index])}%`);
+      if (index === 8) {
+        handle.classList.toggle("is-active", !!state.dragging);
+        handle.setAttribute("aria-valuenow", fmt(state.end));
+        handle.setAttribute("aria-valuetext", `${fmt(state.end)}%`);
+      }
     });
 
     const bubble = bubbles[0];
-    bubble.hidden = false;
-    bubble.style.left = `${(state.bounds[state.activeBoundary] / RULER_MAX) * 100}%`;
-    bubble.textContent = `${fmt(state.bounds[state.activeBoundary])}%`;
+    bubble.style.left = `${(state.end / RULER_MAX) * 100}%`;
+    bubble.textContent = `${fmt(state.end)}%`;
 
     const ticksEl = $("#rulerTicks");
     ticksEl.innerHTML = "";
@@ -686,7 +667,7 @@
 
   function renderInfo() {
     const start = state.bounds[0];
-    const end = state.bounds[8];
+    const end = state.end;
     const gaps = computeGaps(state.bounds);
     let coverage = `灯带覆盖 ${fmt(start)}% → ${fmt(end)}%`;
     if (gaps.length > 0) {
@@ -705,10 +686,9 @@
     const palette = SEGMENT_COLORS[index];
     let selected = `当前选中：段 ${index + 1}（${palette.name} ${palette.hex}） · ${fmt(segStart)}% → ${fmt(segEnd)}%（跨度 ${fmt(span)}%）`;
     if (span > 0.05 && segEnd > 100) selected += " · 绕回";
-    if (span <= 0.05) selected += " · 未启用";
     $("#selectedInfo").textContent = selected;
 
-    renderInputs();
+    renderEndpointControls();
   }
 
   function renderPreview() {
@@ -757,13 +737,13 @@
     toastTimer = setTimeout(() => toast.classList.remove("is-visible"), 2200);
   }
 
-  function setBounds(nextBounds, activeBoundary = 8, selectedSegment = 7) {
-    state.bounds = nextBounds.map((value) => round1(Math.min(RULER_MAX, Math.max(0, value))));
-    state.activeBoundary = activeBoundary;
-    state.selectedSegment = selectedSegment;
-    appState.dirty = true;
+  function applyLoadedEnd(value, { markDirty = false } = {}) {
+    const end = clampEnd(value);
+    state.end = end;
+    state.bounds = evenBounds(end);
+    state.savedEnd = end;
+    if (markDirty) appState.dirty = true;
     renderAll();
-    schedulePreview();
   }
 
   function setLiveLabel(text, tone = "ok") {
@@ -870,31 +850,27 @@
         });
       }
 
-      // 先读设置，校准窗口一出现就显示当前分段，不等设备发现。
+      // 先读设置：只取灯带终点，中间 7 段按均分显示，不等设备发现。
       try {
         const settings = await invoke("get_settings");
         if (settings && settings.strip_boundaries) {
           const loaded = normalizeBoundaries(settings.strip_boundaries);
-          state.bounds = [...loaded];
-          state.saved = [...loaded];
           appState.brightness = Number(settings.brightness) || 80;
           appState.saturation = Number(settings.saturation) || 120;
           appState.dirty = false;
-          renderAll();
+          applyLoadedEnd(loaded[8]);
         }
       } catch (_) {}
 
       const init = await invoke("calibration_begin");
       const saved = normalizeBoundaries(init && init.boundaries);
-      state.saved = [...saved];
-      if (!appState.dirty) {
-        state.bounds = [...saved];
-        renderAll();
-      }
+      if (!appState.dirty) applyLoadedEnd(saved[8]);
+      else state.savedEnd = clampEnd(saved[8]);
       if (init && Number.isFinite(Number(init.brightness))) appState.brightness = Number(init.brightness);
       if (init && Number.isFinite(Number(init.saturation))) appState.saturation = Number(init.saturation);
       appState.ready = true;
-      appState.lastSentKey = boundsKey(state.bounds);
+      // 旧版本可能存过手动调的中间边界；这里主动推送一次当前均分结果，保证预览和界面一致。
+      appState.lastSentKey = "";
       appState.previewStarted = !!(init && init.preview_started);
       if (init && init.preview_error) {
         appState.previewFailed = true;
@@ -903,7 +879,7 @@
       } else {
         setLiveLabel("实时预览中", "ok");
       }
-      if (appState.dirty) schedulePreview();
+      schedulePreview();
     } catch (error) {
       appState.ready = true;
       appState.previewFailed = true;
@@ -913,34 +889,18 @@
   }
 
   $("#presetEven").addEventListener("click", () => {
-    setBounds(evenBounds(100), 8, 7);
+    setEnd(100);
     showToast("已均分为 8 段（0%–100%）");
   });
 
   $("#preset95").addEventListener("click", () => {
-    setBounds(evenBounds(95), 8, 7);
+    setEnd(95);
     showToast("已均分为 8 段（0%–95%，末尾留空 5%）");
   });
 
-  $("#presetReset").addEventListener("click", () => {
-    setBounds(evenBounds(100), 8, 7);
-    showToast("已恢复默认分段（0%–100%）");
-  });
-
-  $("#presetReverse").addEventListener("click", () => {
-    const start = state.bounds[0];
-    const end = state.bounds[8];
-    const mirrored = state.bounds
-      .slice()
-      .reverse()
-      .map((value) => round1(start + end - value));
-    const changed = mirrored.some((value, index) => Math.abs(value - state.bounds[index]) > 0.05);
-    setBounds(mirrored, state.activeBoundary, state.selectedSegment);
-    showToast(
-      changed
-        ? "已反转灯带顺序：段 1 ↔ 段 8 对应屏幕区域互换"
-        : "当前各段位置对称，反转后位置不变；先把某段拖成不等分再试"
-    );
+  $("#preset105").addEventListener("click", () => {
+    setEnd(105);
+    showToast("已均分为 8 段（0%–105%，多绕左上 5%）");
   });
 
   $("#btnDone").addEventListener("click", async () => {
@@ -948,8 +908,8 @@
       await finishCalibration("commit");
       return;
     }
-    state.saved = [...state.bounds];
-    showToast(`已保存分段：${fmt(state.bounds[0])}% → ${fmt(state.bounds[8])}%（原型演示）`);
+    state.savedEnd = state.end;
+    showToast(`已保存均分分段：0.0% → ${fmt(state.end)}%（原型演示）`);
   });
 
   $("#btnCancel").addEventListener("click", async () => {
@@ -957,8 +917,8 @@
       await finishCalibration("cancel");
       return;
     }
-    const saved = [...state.saved];
-    setBounds(saved, 8, 7);
+    setEnd(state.savedEnd, false);
+    appState.dirty = false;
     showToast("已取消未保存的修改（原型演示）");
   });
 
@@ -977,7 +937,7 @@
   /* ---------- 启动 ---------- */
 
   setupBandGeometry();
-  createInputs();
+  createEndpointInput();
   createHandles();
   renderAll();
   if (isTauri) initTauri();
