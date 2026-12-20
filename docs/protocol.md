@@ -5,6 +5,7 @@
 - 组播地址 `239.255.255.250:1982`，发送 `M-SEARCH`，`ST: wifi_bulb`
 - 响应字段：`Location: yeelight://<ip>:55443`、`model`、`fw_ver`、`support`
 - 2026-12-20 实测：`strip8` 和 `lamp15` 都能正常响应 SSDP
+- 同一天在真实 Windows 11 PC（Wi-Fi，192.168.50.86）上：TCP 55443/55444 可直连两盏灯，但 SSDP 组播发出去后 3 秒内收不到任何回包（加防火墙放行规则后仍如此，怀疑路由器/Wi-Fi 组播隔离）。因此发现逻辑加了兜底：SSDP 无结果时扫描本网段 55443 端口，用 `get_prop` 的 `model` / `rgb` / `bg_rgb` / `bg_power` 判断设备类型，只保留灯带和挂灯。
 
 ## TCP 控制（基础链路，已验证）
 
