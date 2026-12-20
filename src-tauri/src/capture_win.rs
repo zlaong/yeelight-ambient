@@ -1,19 +1,26 @@
 use super::{CapturedFrame, RecvTimeoutError};
+use std::ffi::CString;
 use std::io::Write;
 use std::mem::size_of;
 use std::thread;
 use std::time::{Duration, Instant};
-use windows::core::Interface;
+use windows::core::{Interface, PCSTR};
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0};
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11ShaderResourceView,
-    ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ,
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
-    D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE,
-    D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+use windows::Win32::Graphics::Direct3D::{
+    ID3DBlob, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader, ID3D11RenderTargetView,
+    ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+    D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+    D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SAMPLER_DESC,
+    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_USAGE,
+    D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11_VIEWPORT, D3D11_COMPARISON_NEVER,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput, IDXGIOutput1,
     IDXGIOutputDuplication, IDXGIResource, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT,
@@ -38,17 +45,87 @@ fn capture_log(message: &str) {
     }
 }
 
-/* ---------------- DXGI GPU 抓屏：桌面纹理 → GPU mip 降采样 → 读回小图 ---------------- */
+fn wide_to_string(wide: &[u16]) -> String {
+    let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+    String::from_utf16_lossy(&wide[..end])
+}
+
+/* ---------------- DXGI GPU 抓屏：桌面纹理 → GPU 着色器缩小 → 读回小图 ---------------- */
+
+const FULLSCREEN_SHADER: &str = r#"
+Texture2D srcTex : register(t0);
+SamplerState srcSampler : register(s0);
+struct VSOut {
+    float4 pos : SV_POSITION;
+    float2 uv : TEXCOORD0;
+};
+VSOut VSMain(uint id : SV_VertexID) {
+    VSOut o;
+    float2 uv = float2((id << 1) & 2, id & 2);
+    o.pos = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    o.uv = uv;
+    return o;
+}
+float4 PSMain(VSOut i) : SV_TARGET {
+    return float4(srcTex.Sample(srcSampler, i.uv).rgb, 1.0);
+}
+"#;
+
+fn compile_shader(source: &str, entry: &str, target: &str) -> Result<Vec<u8>, String> {
+    let entry_c = CString::new(entry).map_err(|e| e.to_string())?;
+    let target_c = CString::new(target).map_err(|e| e.to_string())?;
+    let mut blob: Option<ID3DBlob> = None;
+    let mut errors: Option<ID3DBlob> = None;
+    let result = unsafe {
+        D3DCompile(
+            source.as_ptr() as *const core::ffi::c_void,
+            source.len(),
+            PCSTR::null(),
+            None,
+            None,
+            PCSTR::from_raw(entry_c.as_ptr() as *const u8),
+            PCSTR::from_raw(target_c.as_ptr() as *const u8),
+            0,
+            0,
+            &mut blob,
+            Some(&mut errors),
+        )
+    };
+    if let Err(error) = result {
+        let detail = errors
+            .and_then(|blob| unsafe {
+                let size = blob.GetBufferSize();
+                if size == 0 {
+                    None
+                } else {
+                    Some(String::from_utf8_lossy(std::slice::from_raw_parts(
+                        blob.GetBufferPointer() as *const u8,
+                        size,
+                    ))
+                    .to_string())
+                }
+            })
+            .unwrap_or_default();
+        return Err(format!("编译着色器失败：{error} {detail}"));
+    }
+    let blob = blob.ok_or_else(|| "着色器字节码为空".to_string())?;
+    let bytes = unsafe {
+        std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize())
+    };
+    Ok(bytes.to_vec())
+}
 
 #[allow(dead_code)]
 struct GpuCapture {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     duplication: IDXGIOutputDuplication,
-    mip_texture: ID3D11Texture2D,
-    srv: ID3D11ShaderResourceView,
+    vertex_shader: ID3D11VertexShader,
+    pixel_shader: ID3D11PixelShader,
+    sampler: ID3D11SamplerState,
+    render_target: ID3D11Texture2D,
+    rtv: ID3D11RenderTargetView,
     staging: ID3D11Texture2D,
-    mip_level: u32,
     stage_width: u32,
     stage_height: u32,
     interval: Duration,
@@ -63,18 +140,17 @@ fn create_texture(
     device: &ID3D11Device,
     width: u32,
     height: u32,
-    mip_levels: u32,
+    format: DXGI_FORMAT,
     usage: D3D11_USAGE,
     bind_flags: u32,
     cpu_flags: u32,
-    misc_flags: u32,
 ) -> Result<ID3D11Texture2D, String> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: width,
         Height: height,
-        MipLevels: mip_levels,
+        MipLevels: 1,
         ArraySize: 1,
-        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        Format: format,
         SampleDesc: DXGI_SAMPLE_DESC {
             Count: 1,
             Quality: 0,
@@ -82,7 +158,7 @@ fn create_texture(
         Usage: usage,
         BindFlags: bind_flags,
         CPUAccessFlags: cpu_flags,
-        MiscFlags: misc_flags,
+        MiscFlags: 0,
     };
     let mut texture: Option<ID3D11Texture2D> = None;
     unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }
@@ -92,6 +168,8 @@ fn create_texture(
 
 impl GpuCapture {
     fn open(display_id: Option<u32>, fps: u32) -> Result<Self, String> {
+        let vs_bytes = compile_shader(FULLSCREEN_SHADER, "VSMain", "vs_5_0")?;
+        let ps_bytes = compile_shader(FULLSCREEN_SHADER, "PSMain", "ps_5_0")?;
         unsafe {
             let factory: IDXGIFactory1 =
                 CreateDXGIFactory1().map_err(|e| format!("创建 DXGI 工厂失败：{e}"))?;
@@ -116,6 +194,7 @@ impl GpuCapture {
             }
             let (adapter, output) =
                 selected.ok_or_else(|| "没有找到已接入桌面的显示输出".to_string())?;
+            let adapter_desc = adapter.GetDesc().ok();
             let output_desc = output
                 .GetDesc()
                 .map_err(|e| format!("读取显示输出信息失败：{e}"))?;
@@ -128,6 +207,17 @@ impl GpuCapture {
             let output1: IDXGIOutput1 = output
                 .cast()
                 .map_err(|e| format!("获取 IDXGIOutput1 失败：{e}"))?;
+            if let Some(desc) = &adapter_desc {
+                capture_log(&format!(
+                    "DXGI 适配器：{}（vendor {:04x} device {:04x}），输出：{}，区域 {}x{}",
+                    wide_to_string(&desc.Description),
+                    desc.VendorId,
+                    desc.DeviceId,
+                    wide_to_string(&output_desc.DeviceName),
+                    src_width,
+                    src_height
+                ));
+            }
 
             let feature_levels = [D3D_FEATURE_LEVEL_11_0];
             let mut device: Option<ID3D11Device> = None;
@@ -151,41 +241,77 @@ impl GpuCapture {
                 .DuplicateOutput(&device)
                 .map_err(|e| format!("DuplicateOutput 失败：{e}"))?;
 
-            let mut mip_level = 0u32;
-            while (src_width >> (mip_level + 1)) >= 160 && (src_height >> (mip_level + 1)) >= 90 {
-                mip_level += 1;
-            }
-            let stage_width = (src_width >> mip_level).max(1);
-            let stage_height = (src_height >> mip_level).max(1);
+            // 保持宽高比，把整屏缩到宽度约 240 的小图。
+            let stage_width = 240u32;
+            let stage_height = ((src_height as f32 * stage_width as f32 / src_width as f32).round()
+                as u32)
+                .clamp(1, 480);
 
-            let mip_texture = create_texture(
-                &device,
-                src_width,
-                src_height,
-                0,
-                D3D11_USAGE_DEFAULT,
-                (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
-                0,
-                D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
-            )?;
-            let mut srv: Option<ID3D11ShaderResourceView> = None;
+            let mut vs: Option<ID3D11VertexShader> = None;
             device
-                .CreateShaderResourceView(&mip_texture, None, Some(&mut srv))
-                .map_err(|e| format!("创建着色器资源视图失败：{e}"))?;
-            let srv = srv.ok_or_else(|| "着色器资源视图为空".to_string())?;
+                .CreateVertexShader(&vs_bytes, None, Some(&mut vs))
+                .map_err(|e| format!("创建顶点着色器失败：{e}"))?;
+            let vertex_shader = vs.ok_or_else(|| "顶点着色器为空".to_string())?;
+            let mut ps: Option<ID3D11PixelShader> = None;
+            device
+                .CreatePixelShader(&ps_bytes, None, Some(&mut ps))
+                .map_err(|e| format!("创建像素着色器失败：{e}"))?;
+            let pixel_shader = ps.ok_or_else(|| "像素着色器为空".to_string())?;
+            let sampler_desc = D3D11_SAMPLER_DESC {
+                Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                MipLODBias: 0.0,
+                MaxAnisotropy: 1,
+                ComparisonFunc: D3D11_COMPARISON_NEVER,
+                BorderColor: [0.0; 4],
+                MinLOD: 0.0,
+                MaxLOD: f32::MAX,
+            };
+            let mut sampler: Option<ID3D11SamplerState> = None;
+            device
+                .CreateSamplerState(&sampler_desc, Some(&mut sampler))
+                .map_err(|e| format!("创建采样器失败：{e}"))?;
+            let sampler = sampler.ok_or_else(|| "采样器为空".to_string())?;
+
+            let render_target = create_texture(
+                &device,
+                stage_width,
+                stage_height,
+                DXGI_FORMAT_R8G8B8A8_UNORM,
+                D3D11_USAGE_DEFAULT,
+                D3D11_BIND_RENDER_TARGET.0 as u32,
+                0,
+            )?;
+            let mut rtv: Option<ID3D11RenderTargetView> = None;
+            device
+                .CreateRenderTargetView(&render_target, None, Some(&mut rtv))
+                .map_err(|e| format!("创建渲染目标视图失败：{e}"))?;
+            let rtv = rtv.ok_or_else(|| "渲染目标视图为空".to_string())?;
             let staging = create_texture(
                 &device,
                 stage_width,
                 stage_height,
-                1,
+                DXGI_FORMAT_R8G8B8A8_UNORM,
                 D3D11_USAGE_STAGING,
                 0,
                 D3D11_CPU_ACCESS_READ.0 as u32,
-                0,
             )?;
 
+            let viewport = D3D11_VIEWPORT {
+                TopLeftX: 0.0,
+                TopLeftY: 0.0,
+                Width: stage_width as f32,
+                Height: stage_height as f32,
+                MinDepth: 0.0,
+                MaxDepth: 1.0,
+            };
+            context.RSSetViewports(Some(&[viewport]));
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
             capture_log(&format!(
-                "DXGI GPU 抓屏已启用：{src_width}x{src_height} -> {stage_width}x{stage_height}（mip {mip_level}）"
+                "DXGI GPU 抓屏已启用：{src_width}x{src_height} -> {stage_width}x{stage_height}（着色器缩放）"
             ));
             let initial_gdi = GdiCapture::open_with_log(display_id, fps, false).ok();
             let interval = Duration::from_millis(1000 / fps.clamp(1, 30) as u64);
@@ -193,10 +319,12 @@ impl GpuCapture {
                 device,
                 context,
                 duplication,
-                mip_texture,
-                srv,
+                vertex_shader,
+                pixel_shader,
+                sampler,
+                render_target,
+                rtv,
                 staging,
-                mip_level,
                 stage_width,
                 stage_height,
                 interval,
@@ -240,18 +368,27 @@ impl GpuCapture {
                 let source: ID3D11Texture2D = resource
                     .cast()
                     .map_err(|e| format!("纹理转换失败：{e}"))?;
-                self.context.CopyResource(&self.mip_texture, &source);
-                self.context.GenerateMips(&self.srv);
-                self.context.CopySubresourceRegion(
-                    &self.staging,
-                    0,
-                    0,
-                    0,
-                    0,
-                    &self.mip_texture,
-                    self.mip_level,
-                    None,
+
+                let mut srv: Option<ID3D11ShaderResourceView> = None;
+                self.device
+                    .CreateShaderResourceView(&source, None, Some(&mut srv))
+                    .map_err(|e| format!("创建桌面纹理视图失败：{e}"))?;
+                let srv = srv.ok_or_else(|| "桌面纹理视图为空".to_string())?;
+
+                self.context.OMSetRenderTargets(
+                    Some(&[Some(self.rtv.clone())]),
+                    None::<&windows::Win32::Graphics::Direct3D11::ID3D11DepthStencilView>,
                 );
+                self.context.VSSetShader(&self.vertex_shader, None);
+                self.context.PSSetShader(&self.pixel_shader, None);
+                self.context
+                    .PSSetShaderResources(0, Some(&[Some(srv)]));
+                self.context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+                self.context.Draw(3, 0);
+                // 释放对桌面纹理的引用后才能 ReleaseFrame。
+                self.context.PSSetShaderResources(0, Some(&[None]));
+
+                self.context.CopyResource(&self.staging, &self.render_target);
                 let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
                 self.context
                     .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
@@ -267,27 +404,26 @@ impl GpuCapture {
                     ));
                 }
                 self.context.Unmap(&self.staging, 0);
-                for pixel in raw.chunks_exact_mut(4) {
-                    pixel.swap(0, 2);
-                    pixel[3] = 255;
-                }
-                Ok(Some(raw))
-            })();
-            let _ = self.duplication.ReleaseFrame();
-            if let Ok(Some(ref raw)) = capture_result {
                 if !self.first_frame_logged {
                     self.first_frame_logged = true;
+                    let mut desc = D3D11_TEXTURE2D_DESC::default();
+                    source.GetDesc(&mut desc);
                     let non_zero = raw.iter().filter(|byte| **byte != 0).count();
                     capture_log(&format!(
-                        "首个 DXGI 有效帧：LastPresentTime={} AccumulatedFrames={} 非零字节={}/{} 首像素={:?}",
+                        "首个 DXGI 有效帧：LastPresentTime={} AccumulatedFrames={} 源纹理={}x{} fmt={:?} 非零字节={}/{} 首像素={:?}",
                         frame_info.LastPresentTime,
                         frame_info.AccumulatedFrames,
+                        desc.Width,
+                        desc.Height,
+                        desc.Format,
                         non_zero,
                         raw.len(),
                         &raw[..raw.len().min(4)]
                     ));
                 }
-            }
+                Ok(Some(raw))
+            })();
+            let _ = self.duplication.ReleaseFrame();
             capture_result
         }
     }

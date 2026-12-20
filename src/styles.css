@@ -333,7 +333,6 @@ button {
 .status-pill.is-syncing .dot {
   background: var(--accent);
   box-shadow: 0 0 0 3px rgba(139, 124, 255, 0.16);
-  animation: pulse 1.6s ease-in-out infinite;
 }
 
 /* ---------- 按钮与表单 ---------- */
@@ -868,7 +867,6 @@ body[data-sync="on"] .backlight {
 body[data-sync="on"] .screen-caption .live-dot {
   background: var(--accent);
   box-shadow: 0 0 0 4px rgba(139, 147, 255, 0.18);
-  animation: pulse 1.6s ease-in-out infinite;
 }
 
 .monitor-stand {
