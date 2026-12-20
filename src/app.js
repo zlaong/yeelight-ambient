@@ -474,6 +474,7 @@
     if (isZones) {
       rig.style.setProperty("--lamp-left", lamp[0] || "#ff7a8a");
       rig.style.setProperty("--lamp-right", lamp[1] || "#5ed0ff");
+      rig.style.setProperty("--lamp-glow", hexToRgba(lamp[0] || "#8b7cff", 0.4));
     } else {
       const color = lamp[0] || "#8b7cff";
       rig.style.setProperty("--lamp-color", color);
@@ -481,8 +482,6 @@
       rig.style.setProperty("--lamp-right", color);
       rig.style.setProperty("--lamp-glow", hexToRgba(color, 0.5));
     }
-    const lightbar = $(".lightbar");
-    if (lightbar) lightbar.style.boxShadow = `0 0 24px 4px ${hexToRgba(lamp[0] || "#8b7cff", 0.48)}`;
   }
 
   /* ---------- 同步配置推送与设置持久化 ---------- */
