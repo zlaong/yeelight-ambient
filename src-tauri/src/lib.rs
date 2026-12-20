@@ -267,9 +267,23 @@ fn get_displays() -> Result<Vec<DisplayInfo>, String> {
     capture::list_displays()
 }
 
+fn log_line(message: &str) {
+    println!("{message}");
+    if let Ok(path) = std::env::var("YEELIGHT_LOG_FILE") {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            use std::io::Write;
+            let _ = writeln!(file, "{message}");
+        }
+    }
+}
+
 #[tauri::command]
 fn frontend_log(message: String) {
-    println!("[frontend] {message}");
+    log_line(&format!("[frontend] {message}"));
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -338,35 +352,32 @@ pub fn run() {
                 .unwrap_or(false);
             app.manage(state);
             build_tray(app)?;
-            #[cfg(debug_assertions)]
-            {
-                if std::env::var("YEELIGHT_AUTO_SYNC").ok().as_deref() == Some("1") {
-                    let handle = app.handle().clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_secs(4));
-                        let Some(state) = handle.try_state::<AppState>() else {
+            if std::env::var("YEELIGHT_AUTO_SYNC").ok().as_deref() == Some("1") {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(4));
+                    let Some(state) = handle.try_state::<AppState>() else {
+                        return;
+                    };
+                    let devices = match yeelight::discover(Duration::from_millis(2600)) {
+                        Ok(devices) => devices,
+                        Err(error) => {
+                            log_line(&format!("[auto] discover failed: {error}"));
                             return;
-                        };
-                        let devices = match yeelight::discover(Duration::from_millis(2600)) {
-                            Ok(devices) => devices,
-                            Err(error) => {
-                                println!("[auto] discover failed: {error}");
-                                return;
-                            }
-                        };
-                        if let Ok(mut guard) = state.devices.lock() {
-                            *guard = devices.clone();
                         }
-                        let (config, restore) = match state.settings.lock() {
-                            Ok(settings) => (settings.sync_config(), settings.restore_on_stop),
-                            Err(_) => return,
-                        };
-                        match state.sync.start(config, &devices, restore) {
-                            Ok(()) => println!("[auto] sync start requested"),
-                            Err(error) => println!("[auto] sync start failed: {error}"),
-                        }
-                    });
-                }
+                    };
+                    if let Ok(mut guard) = state.devices.lock() {
+                        *guard = devices.clone();
+                    }
+                    let (config, restore) = match state.settings.lock() {
+                        Ok(settings) => (settings.sync_config(), settings.restore_on_stop),
+                        Err(_) => return,
+                    };
+                    match state.sync.start(config, &devices, restore) {
+                        Ok(()) => log_line("[auto] sync start requested"),
+                        Err(error) => log_line(&format!("[auto] sync start failed: {error}")),
+                    }
+                });
             }
             if start_minimized {
                 if let Some(window) = app.get_webview_window("main") {

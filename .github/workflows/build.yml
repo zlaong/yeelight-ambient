@@ -62,5 +62,6 @@ jobs:
         with:
           name: yeelight-ambient-windows
           path: |
+            src-tauri/target/release/yeelight-ambient.exe
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
