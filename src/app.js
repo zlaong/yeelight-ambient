@@ -9,6 +9,71 @@
   const invoke = isTauri ? native.core.invoke : null;
   const listen = isTauri && native.event && typeof native.event.listen === "function" ? native.event.listen : null;
 
+  function defaultStripBoundaries() {
+    return [0, 12.5, 25, 37.5, 50, 62.5, 75, 87.5, 100];
+  }
+
+  function normalizeBoundaries(values) {
+    const fallback = defaultStripBoundaries();
+    if (!Array.isArray(values) || values.length !== 9) return fallback;
+    const rounded = [];
+    for (const value of values) {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n < -0.001 || n > 120.001) return fallback;
+      const r = Math.round(clamp(n, 0, 120) * 10) / 10;
+      if (rounded.length && r - rounded[rounded.length - 1] < 0.099) return fallback;
+      rounded.push(r);
+    }
+    return rounded;
+  }
+
+  function boundaryGaps(bounds) {
+    const intervals = [];
+    for (let i = 0; i < 8; i += 1) {
+      const start = bounds[i];
+      const span = bounds[i + 1] - start;
+      if (span <= 0.05) continue;
+      if (span >= 100) return [];
+      const startMod = ((start % 100) + 100) % 100;
+      const endMod = startMod + span;
+      if (endMod <= 100) intervals.push([startMod, endMod]);
+      else {
+        intervals.push([startMod, 100]);
+        intervals.push([0, endMod - 100]);
+      }
+    }
+    intervals.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const interval of intervals) {
+      const last = merged[merged.length - 1];
+      if (last && interval[0] <= last[1] + 0.001) last[1] = Math.max(last[1], interval[1]);
+      else merged.push([...interval]);
+    }
+    const gaps = [];
+    let cursor = 0;
+    for (const [start, end] of merged) {
+      if (start - cursor > 0.05) gaps.push([cursor, start]);
+      cursor = Math.max(cursor, end);
+    }
+    if (100 - cursor > 0.05) gaps.push([cursor, 100]);
+    return gaps;
+  }
+
+  function summarizeBoundaries(bounds) {
+    const start = num(bounds[0], 0);
+    const end = num(bounds[8], 100);
+    let text = `${start.toFixed(1)}% → ${end.toFixed(1)}% · 8 段`;
+    const gaps = boundaryGaps(bounds);
+    if (gaps.length) {
+      text += ` · 未覆盖 ${gaps
+        .map(([gapStart, gapEnd]) => `${gapStart.toFixed(1)}%–${gapEnd.toFixed(1)}%`)
+        .join("、")}`;
+    } else if (end > 100) {
+      text += ` · 绕回 ${(end - 100).toFixed(1)}%`;
+    }
+    return text;
+  }
+
   const defaults = {
     autostart: false,
     start_minimized: false,
@@ -19,6 +84,7 @@
     display_id: null,
     mode: "screen",
     strip_mapping: "segments",
+    strip_boundaries: defaultStripBoundaries(),
     lamp_mapping: "solid",
     brightness: 80,
     saturation: 120,
@@ -59,6 +125,7 @@
       display_id: settings.display_id == null ? null : Number(settings.display_id),
       mode: settings.mode === "game" ? "game" : "screen",
       strip_mapping: settings.strip_mapping === "solid" ? "solid" : "segments",
+      strip_boundaries: normalizeBoundaries(settings.strip_boundaries),
       lamp_mapping: settings.lamp_mapping === "zones" ? "zones" : "solid",
       brightness: clamp(num(settings.brightness, 80), 10, 100),
       saturation: clamp(num(settings.saturation, 120), 80, 160),
@@ -416,6 +483,16 @@
     $("#stripMetaLabel").textContent = solid ? "幻彩灯带 · 整条单色" : "幻彩灯带 · 按屏幕边缘分段";
     $("#stripSegCount").textContent = solid ? "整条单色" : `${segmentCount} 段`;
     $("#monitorRig").dataset.lamp = app.config.lamp_mapping === "zones" ? "zones" : "solid";
+
+    const boundaries = normalizeBoundaries(app.config.strip_boundaries);
+    const summary = summarizeBoundaries(boundaries);
+    const summaryEl = $("#stripCalSummary");
+    if (summaryEl) {
+      summaryEl.textContent = summary;
+      summaryEl.title = summary;
+    }
+    const calibrationRow = $("#stripCalibrationRow");
+    if (calibrationRow) calibrationRow.hidden = solid;
   }
 
   function applyAdjustUi() {
@@ -441,6 +518,12 @@
       const wanted = app.settings.language || "简体中文";
       if (options.includes(wanted)) langSelect.value = wanted;
     }
+  }
+
+  function applySettingsFromBackend(settings) {
+    app.settings = { ...defaults, ...(settings || {}) };
+    app.config = configFromSettings(app.settings);
+    applySettingsToUi();
   }
 
   /* ---------- 预览渲染 ---------- */
@@ -705,6 +788,19 @@
     }
     if (app.sync.running) pushConfigNow();
     persistSetting("lamp_mapping", app.config.lamp_mapping);
+  });
+
+  $("#openCalibration").addEventListener("click", async () => {
+    if (!isTauri) {
+      const opened = window.open("calibration.html", "_blank");
+      if (!opened) showToast("浏览器拦截了新窗口，请手动打开 calibration.html");
+      return;
+    }
+    try {
+      await invoke("open_calibration");
+    } catch (error) {
+      showToast(`打开校准窗口失败：${errText(error)}`, { error: true });
+    }
   });
 
   /* ---------- 挂灯主灯快捷开关（映射卡片） ---------- */
@@ -990,11 +1086,13 @@
       listen("sync-preview", (event) => renderPreview(event.payload));
       listen("sync-toast", (event) => showToast(String(event.payload || ""), { error: true }));
       listen("tray-toggle-sync", () => toggleSync());
+      listen("settings-updated", (event) => {
+        applySettingsFromBackend(event.payload);
+        showToast("灯带分段映射已保存");
+      });
 
       const settings = await invoke("get_settings");
-      app.settings = { ...defaults, ...(settings || {}) };
-      app.config = configFromSettings(app.settings);
-      applySettingsToUi();
+      applySettingsFromBackend(settings);
       frontendLog("frontend ready");
       try {
         handleSyncStatus(await invoke("get_runtime_status"));
@@ -1029,7 +1127,7 @@
         segment_count: 2,
       },
     ];
-    app.settings = { ...defaults };
+    app.settings = { ...defaults, strip_boundaries: defaultStripBoundaries() };
     app.config = configFromSettings(app.settings);
     applySettingsToUi();
     renderDevicesMeta();

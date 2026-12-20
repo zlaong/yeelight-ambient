@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Yeelight Ambient</title>
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body data-sync="off">
   <div class="app">
@@ -128,7 +128,7 @@
                 <div class="preview-foot">
                   <span class="chip"><span class="dot online"></span><span id="fpsBadge">目标 10 fps</span></span>
                   <span class="chip">仅采样色块</span>
-                  <span class="chip">上下左右四边取色</span>
+                  <span class="chip">沿屏幕周长取色</span>
                   <span class="chip">退出自动恢复</span>
                 </div>
               </section>
@@ -213,6 +213,13 @@
                     <option value="segments" selected>按屏幕边缘分段（8 段）</option>
                     <option value="solid">整条单色</option>
                   </select>
+                  <div class="strip-calibration" id="stripCalibrationRow">
+                    <div class="strip-cal-info">
+                      <strong>屏幕周长分段</strong>
+                      <small id="stripCalSummary">0.0% → 100.0% · 8 段</small>
+                    </div>
+                    <button class="btn btn-ghost btn-small" id="openCalibration" type="button">精确分段校准…</button>
+                  </div>
                 </div>
 
                 <div class="map-device">
@@ -449,6 +456,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

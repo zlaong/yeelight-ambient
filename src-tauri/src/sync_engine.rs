@@ -1,4 +1,4 @@
-use crate::capture::{sample_frame, CaptureSession, Color};
+use crate::capture::{sample_frame, CaptureSession, Color, FrameSample};
 use crate::config::SyncConfig;
 use crate::yeelight::{self, DeviceInfo, LightSnapshot, UdpSession};
 use serde::Serialize;
@@ -330,6 +330,34 @@ fn max_delta(previous: &[[u8; 3]], next: &[[u8; 3]]) -> i32 {
     max
 }
 
+fn calibration_palette_sample(segments: usize) -> FrameSample {
+    // 与校准页 8 段固定纯色保持一致（红橙黄绿青蓝紫粉）。
+    const PALETTE: [[u8; 3]; 8] = [
+        [255, 59, 48],
+        [255, 149, 0],
+        [255, 230, 0],
+        [46, 230, 90],
+        [0, 223, 255],
+        [37, 99, 255],
+        [177, 76, 255],
+        [255, 45, 146],
+    ];
+    let count = segments.max(1);
+    let strip: Vec<Color> = (0..count)
+        .map(|index| {
+            let color = PALETTE[index % PALETTE.len()];
+            [color[0] as f32, color[1] as f32, color[2] as f32]
+        })
+        .collect();
+    let average = average_color(&strip);
+    FrameSample {
+        strip,
+        lamp: average,
+        lamp_left: average,
+        lamp_right: average,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_sync_loop(
     app: AppHandle,
@@ -348,23 +376,28 @@ fn run_sync_loop(
         .unwrap_or(8);
 
     let mut active_fps = config.target_fps();
-    let mut capture = match CaptureSession::open(config.display_id, active_fps) {
-        Ok(capture) => capture,
-        Err(error) => {
-            finalize(
-                &app,
-                &status_arc,
-                &strip,
-                &lamp,
-                restore_on_stop,
-                Some(error),
-            );
-            return;
+    let mut capture: Option<CaptureSession> = if config.calibration_palette {
+        None
+    } else {
+        match CaptureSession::open(config.display_id, active_fps) {
+            Ok(capture) => Some(capture),
+            Err(error) => {
+                finalize(
+                    &app,
+                    &status_arc,
+                    &strip,
+                    &lamp,
+                    restore_on_stop,
+                    Some(error),
+                );
+                return;
+            }
         }
     };
 
     let started = Instant::now();
     let mut last_frame_at: Option<Instant> = None;
+    let mut palette_tick = Instant::now();
     let mut initialized = false;
 
     let mut strip_smooth: Vec<Color> = Vec::new();
@@ -374,6 +407,7 @@ fn run_sync_loop(
 
     let mut last_strip_sent: Vec<[u8; 3]> = Vec::new();
     let mut last_strip_mapping = config.strip_mapping.clone();
+    let mut last_strip_boundaries = config.strip_boundaries.clone();
     let mut last_lamp_sent: Vec<[u8; 3]> = Vec::new();
     let mut last_lamp_mapping = config.lamp_mapping.clone();
     let mut last_bg_bright: Option<u32> = None;
@@ -392,48 +426,74 @@ fn run_sync_loop(
             config = guard.clone().normalized();
         }
 
-        if config.target_fps() != active_fps {
-            let wanted = config.target_fps();
-            capture.stop();
-            match CaptureSession::open(config.display_id, wanted) {
-                Ok(new_capture) => {
-                    capture = new_capture;
-                    active_fps = wanted;
-                    last_frame_at = None;
+        let wanted_fps = config.target_fps();
+        let want_capture = !config.calibration_palette;
+        if want_capture != capture.is_some() || (want_capture && wanted_fps != active_fps) {
+            if let Some(active_capture) = capture.take() {
+                active_capture.stop();
+            }
+            active_fps = wanted_fps;
+            if want_capture {
+                match CaptureSession::open(config.display_id, wanted_fps) {
+                    Ok(new_capture) => {
+                        capture = Some(new_capture);
+                        last_frame_at = Some(Instant::now());
+                    }
+                    Err(open_error) => {
+                        error = Some(open_error);
+                        break;
+                    }
                 }
-                Err(open_error) => {
-                    error = Some(open_error);
+            } else {
+                last_frame_at = None;
+                palette_tick = Instant::now();
+            }
+        }
+
+        if want_capture {
+            if let Some(at) = last_frame_at {
+                if at.elapsed() > Duration::from_secs(6) {
+                    error =
+                        Some("屏幕采集超过 6 秒没有新画面，请检查屏幕录制权限或显示器状态".into());
                     break;
                 }
+            } else if !initialized && started.elapsed() > Duration::from_secs(8) {
+                error = Some("没有收到屏幕画面，请检查屏幕录制权限后重试".into());
+                break;
             }
         }
 
-        if let Some(at) = last_frame_at {
-            if at.elapsed() > Duration::from_secs(6) {
-                error = Some("屏幕采集超过 6 秒没有新画面，请检查屏幕录制权限或显示器状态".into());
-                break;
+        let sample = if let Some(active_capture) = capture.as_mut() {
+            let frame = match active_capture.recv_timeout(Duration::from_millis(250)) {
+                Ok(frame) => frame,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    error = Some("屏幕采集已中断".into());
+                    break;
+                }
+            };
+            if frame.raw.len() < 4 || frame.width == 0 || frame.height == 0 {
+                continue;
             }
-        } else if !initialized && started.elapsed() > Duration::from_secs(8) {
-            error = Some("没有收到屏幕画面，请检查屏幕录制权限后重试".into());
-            break;
-        }
-
-        let frame = match capture.recv_timeout(Duration::from_millis(250)) {
-            Ok(frame) => frame,
-            Err(RecvTimeoutError::Timeout) => continue,
-            Err(RecvTimeoutError::Disconnected) => {
-                error = Some("屏幕采集已中断".into());
-                break;
+            last_frame_at = Some(Instant::now());
+            frames_in_window += 1;
+            sample_frame(
+                &frame.raw,
+                frame.width,
+                frame.height,
+                &config.strip_boundaries,
+                segments,
+            )
+        } else {
+            let interval = Duration::from_millis(1000 / active_fps.max(1) as u64);
+            let now = Instant::now();
+            if palette_tick > now {
+                thread::sleep(palette_tick - now);
             }
+            palette_tick = Instant::now() + interval;
+            frames_in_window += 1;
+            calibration_palette_sample(segments)
         };
-
-        if frame.raw.len() < 4 || frame.width == 0 || frame.height == 0 {
-            continue;
-        }
-        last_frame_at = Some(Instant::now());
-        frames_in_window += 1;
-
-        let sample = sample_frame(&frame.raw, frame.width, frame.height, segments);
 
         if !initialized {
             strip_smooth = sample.strip.clone();
@@ -462,9 +522,12 @@ fn run_sync_loop(
 
         // ----- 灯带 -----
         if let Some(runtime) = strip.as_mut() {
-            if last_strip_mapping != config.strip_mapping {
+            if last_strip_mapping != config.strip_mapping
+                || last_strip_boundaries != config.strip_boundaries
+            {
                 last_strip_sent.clear();
                 last_strip_mapping = config.strip_mapping.clone();
+                last_strip_boundaries = config.strip_boundaries.clone();
             }
             let (next_colors, command_result): (Vec<[u8; 3]>, bool) =
                 if config.strip_mapping == "solid" {
@@ -620,7 +683,9 @@ fn run_sync_loop(
         }
     }
 
-    capture.stop();
+    if let Some(active_capture) = capture.as_ref() {
+        active_capture.stop();
+    }
     finalize(
         &app,
         &status_arc,
@@ -652,5 +717,15 @@ mod tests {
         assert_eq!(max_delta(&[], &[[0, 0, 0]]), 255);
         assert_eq!(color_hex([255.0, 128.0, 0.0]), "#FF8000");
         assert_eq!(average_color(&[[0.0, 0.0, 0.0], [200.0, 100.0, 50.0]]), [100.0, 50.0, 25.0]);
+    }
+
+    #[test]
+    fn calibration_palette_matches_frontend_colors() {
+        let sample = calibration_palette_sample(8);
+        assert_eq!(sample.strip.len(), 8);
+        assert_eq!(sample.strip[0], [255.0, 59.0, 48.0]);
+        assert_eq!(sample.strip[1], [255.0, 149.0, 0.0]);
+        assert_eq!(sample.strip[7], [255.0, 45.0, 146.0]);
+        assert_eq!(sample.lamp, average_color(&sample.strip));
     }
 }

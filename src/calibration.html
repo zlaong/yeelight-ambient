@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>灯带分段校准 · Yeelight Ambient</title>
+  <link rel="stylesheet" href="calibration.css">
+</head>
+<body>
+  <svg class="band-overlay" id="bandOverlay" aria-hidden="true"></svg>
+
+  <div class="corner-label tl" id="cornerTL">左上 · 0% / 100%</div>
+  <div class="corner-label tr" id="cornerTR">右上 · 30.8%</div>
+  <div class="corner-label br" id="cornerBR">右下 · 50%</div>
+  <div class="corner-label bl" id="cornerBL">左下 · 80.8%</div>
+
+  <main class="cal-panel" role="dialog" aria-modal="true" aria-labelledby="calTitle">
+    <header class="cal-head">
+      <div class="cal-title-wrap">
+        <div class="cal-kicker">灯带分段校准</div>
+        <h1 id="calTitle">把 8 段灯带精准对应到屏幕周长</h1>
+        <p class="cal-sub">0% 在左上角，顺时针绕一圈回到左上为 100%；每段使用固定高对比纯色，方便和实体灯带逐段对照。</p>
+      </div>
+      <div class="cal-head-side">
+        <span class="cal-live" id="calLive"><span class="live-mark"></span><span id="calLiveText">实时预览中（原型）</span></span>
+        <span class="cal-esc"><kbd>Esc</kbd> 完成</span>
+      </div>
+    </header>
+
+    <section class="ruler-section" aria-label="屏幕周长展开标尺">
+      <div class="ruler-caption">
+        <span>屏幕周长展开标尺</span>
+        <span class="ruler-legend"><i class="legend-dot"></i>每段固定纯色 · 拖动白色手柄 · <kbd>Shift</kbd> 0.1% · <kbd>Alt</kbd> 5%</span>
+      </div>
+      <div class="ruler-area">
+        <div class="ruler-track" id="rulerTrack">
+          <div class="ruler-segments" id="rulerSegments"></div>
+          <div class="ruler-wrap-zone" id="rulerWrapZone" hidden></div>
+          <div class="ruler-100-line" id="ruler100Line"></div>
+          <div class="ruler-handles" id="rulerHandles"></div>
+        </div>
+        <div class="ruler-ticks" id="rulerTicks"></div>
+      </div>
+    </section>
+
+    <section class="boundary-section" aria-label="边界数值">
+      <div class="boundary-grid" id="boundaryGrid"></div>
+    </section>
+
+    <section class="info-section">
+      <div class="info-row">
+        <span class="info-chip" id="coverageInfo">覆盖 0.0% → 95.0%</span>
+        <span class="info-chip is-accent" id="selectedInfo">当前选中：段 1</span>
+      </div>
+      <div class="preview-row">
+        <div class="preview-title">
+          <span>8 段固定示意色</span>
+          <small>每段一个高对比纯色，和屏幕四边逐段对应（原型示意）</small>
+        </div>
+        <div class="preview-strip" id="previewStrip" aria-label="灯带 8 段取色预览"></div>
+        <div class="preview-lamp">
+          <span class="lamp-dot" id="lampSwatch"></span>
+          <span>挂灯</span>
+        </div>
+      </div>
+    </section>
+
+    <footer class="cal-actions">
+      <div class="preset-group">
+        <button class="cal-btn ghost" type="button" id="presetEven">均分 0–100%</button>
+        <button class="cal-btn ghost" type="button" id="preset95">均分 0–95%</button>
+        <button class="cal-btn ghost" type="button" id="presetReverse">反转顺序</button>
+        <button class="cal-btn ghost" type="button" id="presetReset">恢复默认</button>
+      </div>
+      <div class="action-group">
+        <button class="cal-btn ghost" type="button" id="btnCancel">取消</button>
+        <button class="cal-btn primary" type="button" id="btnDone">完成</button>
+      </div>
+    </footer>
+  </main>
+
+  <div class="toast" id="calToast" role="status" aria-live="polite"></div>
+
+  <script src="calibration.js"></script>
+</body>
+</html>

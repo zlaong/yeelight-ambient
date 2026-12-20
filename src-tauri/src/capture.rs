@@ -167,34 +167,132 @@ fn avg_region(raw: &[u8], width: u32, height: u32, bounds: (f32, f32, f32, f32))
     ]
 }
 
-/// 按屏幕周边顺时针方向取样：上左、上中、上右、右、下右、下中、下左、左。
-fn perimeter_regions(segments: usize) -> Vec<(f32, f32, f32, f32)> {
-    if segments == 8 {
-        return vec![
-            (0.0, 0.0, 0.34, 0.24),
-            (0.33, 0.0, 0.67, 0.24),
-            (0.66, 0.0, 1.0, 0.24),
-            (0.88, 0.24, 1.0, 0.76),
-            (0.66, 0.76, 1.0, 1.0),
-            (0.33, 0.76, 0.67, 1.0),
-            (0.0, 0.76, 0.34, 1.0),
-            (0.0, 0.24, 0.12, 0.76),
-        ];
+fn effective_boundaries(boundaries: &[f32], segments: usize) -> Vec<f32> {
+    let count = segments.max(1);
+    if boundaries.len() == count + 1
+        && boundaries.iter().all(|value| value.is_finite())
+        && boundaries.windows(2).all(|pair| pair[1] > pair[0] + 0.01)
+    {
+        return boundaries.to_vec();
     }
-    let n = segments.max(1) as f32;
-    (0..segments.max(1))
-        .map(|i| {
-            let x0 = i as f32 / n;
-            let x1 = (i + 1) as f32 / n;
-            (x0, 0.0, x1, 1.0)
-        })
+    (0..=count)
+        .map(|index| index as f32 * 100.0 / count as f32)
         .collect()
 }
 
-pub fn sample_frame(raw: &[u8], width: u32, height: u32, segments: usize) -> FrameSample {
-    let strip: Vec<Color> = perimeter_regions(segments)
-        .into_iter()
-        .map(|bounds| avg_region(raw, width, height, bounds))
+/// 按百分比沿屏幕外圈取点（0% 左上角，顺时针），再按每条边等比例向内缩进。
+fn perimeter_point(width: f32, height: f32, pct: f32, inset: f32) -> (f32, f32) {
+    let w = width.max(1.0);
+    let h = height.max(1.0);
+    let total = 2.0 * (w + h);
+    let d = (pct.rem_euclid(100.0) / 100.0) * total;
+    let inner_w = (w - 2.0 * inset).max(1.0);
+    let inner_h = (h - 2.0 * inset).max(1.0);
+    if d <= w {
+        (inset + (d / w) * inner_w, inset)
+    } else if d <= w + h {
+        (w - inset, inset + ((d - w) / h) * inner_h)
+    } else if d <= 2.0 * w + h {
+        (w - inset - ((d - w - h) / w) * inner_w, h - inset)
+    } else {
+        (inset, h - inset - ((d - 2.0 * w - h) / h) * inner_h)
+    }
+}
+
+fn avg_patch(raw: &[u8], width: u32, height: u32, cx: f32, cy: f32, half: i32) -> Color {
+    let w = width as i64;
+    let h = height as i64;
+    if w <= 0 || h <= 0 {
+        return [0.0, 0.0, 0.0];
+    }
+    let x0 = cx.round() as i64;
+    let y0 = cy.round() as i64;
+    let ys = (y0 - half as i64).max(0);
+    let ye = (y0 + half as i64).min(h - 1);
+    let xs = (x0 - half as i64).max(0);
+    let xe = (x0 + half as i64).min(w - 1);
+    let mut sum = [0.0f64; 3];
+    let mut count = 0.0f64;
+    for y in ys..=ye {
+        for x in xs..=xe {
+            let idx = ((y * w + x) * 4) as usize;
+            if idx + 2 < raw.len() {
+                sum[0] += raw[idx] as f64;
+                sum[1] += raw[idx + 1] as f64;
+                sum[2] += raw[idx + 2] as f64;
+                count += 1.0;
+            }
+        }
+    }
+    if count == 0.0 {
+        return [0.0, 0.0, 0.0];
+    }
+    [
+        (sum[0] / count) as f32,
+        (sum[1] / count) as f32,
+        (sum[2] / count) as f32,
+    ]
+}
+
+fn sample_perimeter_span(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    start_pct: f32,
+    end_pct: f32,
+    inset: f32,
+    half: i32,
+) -> Color {
+    let span = (end_pct - start_pct).max(0.0);
+    let count = if span <= 0.001 {
+        1
+    } else {
+        ((span / 2.5).ceil() as usize).clamp(3, 20)
+    };
+    let mut sum = [0.0f64; 3];
+    for index in 0..count {
+        let t = (index as f32 + 0.5) / count as f32;
+        let pct = start_pct + span * t;
+        let (cx, cy) = perimeter_point(width as f32, height as f32, pct, inset);
+        let color = avg_patch(raw, width, height, cx, cy, half);
+        sum[0] += color[0] as f64;
+        sum[1] += color[1] as f64;
+        sum[2] += color[2] as f64;
+    }
+    let count = count as f64;
+    [
+        (sum[0] / count) as f32,
+        (sum[1] / count) as f32,
+        (sum[2] / count) as f32,
+    ]
+}
+
+/// 按用户校准的周长百分比边界逐段取样，支持末尾留空和超过 100% 绕回。
+pub fn sample_frame(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    boundaries: &[f32],
+    segments: usize,
+) -> FrameSample {
+    let count = segments.max(1);
+    let bounds = effective_boundaries(boundaries, count);
+    let min_dim = (width as f32).min(height as f32).max(1.0);
+    // 校准色带从屏幕边缘向内约 5%–11%，取 3.5% 深度的 5×5 小块，既落在纯色块内又避免边缘发虚。
+    let inset = min_dim * 0.035;
+    let half = ((min_dim / 60.0).round() as i32).max(1);
+    let strip: Vec<Color> = (0..count)
+        .map(|index| {
+            sample_perimeter_span(
+                raw,
+                width,
+                height,
+                bounds[index],
+                bounds[index + 1],
+                inset,
+                half,
+            )
+        })
         .collect();
     let count = strip.len().max(1) as f32;
     let mut sum = [0.0f32; 3];
@@ -235,11 +333,11 @@ mod tests {
     fn samples_perimeter_segments() {
         let (width, height) = (16, 10);
         let raw = test_frame(width, height);
-        let sample = sample_frame(&raw, width, height, 8);
+        let sample = sample_frame(&raw, width, height, &[], 8);
         assert_eq!(sample.strip.len(), 8);
         // 上左是绿色
         assert!(sample.strip[0][1] > sample.strip[0][2]);
-        // 下中是蓝色
+        // 下中偏右是蓝色
         assert!(sample.strip[5][2] > sample.strip[5][1]);
         // 整体平均既有绿也有蓝
         assert!(sample.lamp[1] > 50.0);
@@ -261,8 +359,25 @@ mod tests {
                 side_raw[idx + 3] = 255;
             }
         }
-        let side_sample = sample_frame(&side_raw, width, height, 8);
+        let side_sample = sample_frame(&side_raw, width, height, &[], 8);
         assert!(side_sample.lamp_left[1] > side_sample.lamp_left[2]);
         assert!(side_sample.lamp_right[2] > side_sample.lamp_right[1]);
+    }
+
+    #[test]
+    fn custom_boundaries_support_gap_and_wrap() {
+        let (width, height) = (20, 10);
+        let raw = test_frame(width, height);
+        let gap_bounds = [0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0];
+        let sample = sample_frame(&raw, width, height, &gap_bounds, 8);
+        assert_eq!(sample.strip.len(), 8);
+        // 最后一段覆盖到 70%–80%（底边偏左），仍是下半屏的蓝色
+        assert!(sample.strip[7][2] > sample.strip[7][1]);
+
+        let wrap_bounds = [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0, 105.0, 115.0];
+        let wrapped = sample_frame(&raw, width, height, &wrap_bounds, 8);
+        assert_eq!(wrapped.strip.len(), 8);
+        // 段 8 从 105% 绕回上边左段，应采到上半屏的绿色
+        assert!(wrapped.strip[7][1] > wrapped.strip[7][2]);
     }
 }

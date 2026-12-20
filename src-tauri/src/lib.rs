@@ -4,7 +4,8 @@ mod sync_engine;
 mod yeelight;
 
 use capture::DisplayInfo;
-use config::{Settings, SyncConfig};
+use config::{normalize_strip_boundaries, Settings, SyncConfig};
+use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -16,11 +17,30 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use yeelight::{DeviceInfo, DeviceView};
 
+#[derive(Clone)]
+struct CalibrationSession {
+    started_preview: bool,
+    original_config: Option<SyncConfig>,
+    current_boundaries: Vec<f32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CalibrationInit {
+    boundaries: Vec<f32>,
+    segment_count: u32,
+    brightness: u32,
+    saturation: u32,
+    sync_running: bool,
+    preview_started: bool,
+    preview_error: Option<String>,
+}
+
 struct AppState {
     devices: Mutex<Vec<DeviceInfo>>,
     settings: Mutex<Settings>,
     sync: SyncController,
     settings_path: PathBuf,
+    calibration: Mutex<Option<CalibrationSession>>,
 }
 
 impl AppState {
@@ -36,6 +56,7 @@ impl AppState {
             settings: Mutex::new(settings),
             sync: SyncController::new(app.clone()),
             settings_path,
+            calibration: Mutex::new(None),
         })
     }
 }
@@ -55,6 +76,39 @@ fn device_by_kind(state: &AppState, kind: &str) -> Result<DeviceInfo, String> {
                 "还没有发现屏幕挂灯，请先重新扫描设备".to_string()
             }
         })
+}
+
+fn ensure_devices(state: &AppState) -> Result<Vec<DeviceInfo>, String> {
+    let mut devices = state
+        .devices
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
+    if devices.is_empty() {
+        devices = yeelight::discover(Duration::from_millis(2600))?;
+        if let Ok(mut guard) = state.devices.lock() {
+            *guard = devices.clone();
+        }
+    }
+    if devices.is_empty() {
+        return Err("没有发现可用的 Yeelight 设备，请检查灯是否开机以及局域网控制是否开启".into());
+    }
+    Ok(devices)
+}
+
+fn strip_segment_count(state: &AppState) -> u32 {
+    state
+        .devices
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard
+                .iter()
+                .find(|device| device.kind == "strip")
+                .map(|device| device.segment_count)
+        })
+        .filter(|&count| count > 0)
+        .unwrap_or(8)
 }
 
 #[tauri::command(async)]
@@ -115,20 +169,7 @@ fn set_lamp_main_temp(state: State<'_, AppState>, kelvin: u32) -> Result<(), Str
 #[tauri::command(async)]
 fn start_sync(state: State<'_, AppState>, config: SyncConfig) -> Result<(), String> {
     let config = config.normalized();
-    let mut devices = state
-        .devices
-        .lock()
-        .map(|guard| guard.clone())
-        .unwrap_or_default();
-    if devices.is_empty() {
-        devices = yeelight::discover(Duration::from_millis(2600))?;
-        if let Ok(mut guard) = state.devices.lock() {
-            *guard = devices.clone();
-        }
-    }
-    if devices.is_empty() {
-        return Err("没有发现可用的 Yeelight 设备，请检查灯是否开机以及局域网控制是否开启".into());
-    }
+    let devices = ensure_devices(&state)?;
     let restore_on_stop = if let Ok(mut settings) = state.settings.lock() {
         settings.apply_sync_config(&config);
         let _ = settings.save(&state.settings_path);
@@ -137,6 +178,205 @@ fn start_sync(state: State<'_, AppState>, config: SyncConfig) -> Result<(), Stri
         true
     };
     state.sync.start(config, &devices, restore_on_stop)
+}
+
+#[tauri::command(async)]
+fn open_calibration(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("calibration") {
+        let _ = window.show();
+        let _ = window.set_fullscreen(true);
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let url = tauri::WebviewUrl::App("calibration.html".into());
+    tauri::WebviewWindowBuilder::new(&app, "calibration", url)
+        .title("灯带分段校准")
+        .decorations(false)
+        .fullscreen(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .build()
+        .map(|_| ())
+        .map_err(|error| format!("打开校准窗口失败：{error}"))
+}
+
+#[tauri::command(async)]
+fn calibration_begin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<CalibrationInit, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "设置锁失败".to_string())?
+        .clone();
+    let mut guard = state
+        .calibration
+        .lock()
+        .map_err(|_| "校准状态锁失败".to_string())?;
+    if let Some(session) = guard.as_mut() {
+        return Ok(CalibrationInit {
+            boundaries: session.current_boundaries.clone(),
+            segment_count: strip_segment_count(&state),
+            brightness: settings.brightness,
+            saturation: settings.saturation,
+            sync_running: state.sync.status().running,
+            preview_started: session.started_preview,
+            preview_error: None,
+        });
+    }
+
+    let original_config = settings.sync_config();
+    let mut preview_config = original_config.clone();
+    preview_config.strip_mapping = "segments".into();
+    preview_config.strip_boundaries = settings.strip_boundaries.clone();
+    preview_config.calibration_palette = true;
+
+    let mut started_preview = false;
+    let mut preview_error = None;
+    if state.sync.status().running {
+        if let Err(error) = state.sync.update_config(preview_config) {
+            preview_error = Some(error);
+        }
+    } else {
+        match ensure_devices(&state) {
+            Ok(devices) => {
+                match state
+                    .sync
+                    .start(preview_config, &devices, settings.restore_on_stop)
+                {
+                    Ok(()) => started_preview = true,
+                    Err(error) => preview_error = Some(error),
+                }
+            }
+            Err(error) => preview_error = Some(error),
+        }
+    }
+
+    if app.get_webview_window("calibration").is_none() {
+        if started_preview {
+            let _ = state.sync.stop();
+        } else {
+            let _ = state.sync.update_config(original_config);
+        }
+        return Err("校准窗口已关闭".into());
+    }
+
+    let segment_count = strip_segment_count(&state);
+    let sync_running = state.sync.status().running;
+    *guard = Some(CalibrationSession {
+        started_preview,
+        original_config: Some(original_config),
+        current_boundaries: settings.strip_boundaries.clone(),
+    });
+    Ok(CalibrationInit {
+        boundaries: settings.strip_boundaries,
+        segment_count,
+        brightness: settings.brightness,
+        saturation: settings.saturation,
+        sync_running,
+        preview_started: started_preview,
+        preview_error,
+    })
+}
+
+#[tauri::command(async)]
+fn calibration_preview(state: State<'_, AppState>, boundaries: Vec<f32>) -> Result<(), String> {
+    let normalized = normalize_strip_boundaries(&boundaries)?;
+    let mut guard = state
+        .calibration
+        .lock()
+        .map_err(|_| "校准状态锁失败".to_string())?;
+    let Some(session) = guard.as_mut() else {
+        return Err("校准窗口尚未准备好".into());
+    };
+    session.current_boundaries = normalized.clone();
+    let mut config = state
+        .settings
+        .lock()
+        .map_err(|_| "设置锁失败".to_string())?
+        .sync_config();
+    config.strip_mapping = "segments".into();
+    config.strip_boundaries = normalized;
+    config.calibration_palette = true;
+    let _ = state.sync.update_config(config);
+    Ok(())
+}
+
+fn cancel_calibration_session(app: &AppHandle) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let session = state
+        .calibration
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
+    if let Some(session) = session {
+        if session.started_preview {
+            let _ = state.sync.stop();
+        } else if let Some(original_config) = session.original_config {
+            let _ = state.sync.update_config(original_config);
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn calibration_finish(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    action: String,
+    boundaries: Option<Vec<f32>>,
+) -> Result<(), String> {
+    let commit = action == "commit";
+    if commit {
+        let normalized = normalize_strip_boundaries(boundaries.as_deref().unwrap_or(&[]))?;
+        let mut settings = state
+            .settings
+            .lock()
+            .map_err(|_| "设置锁失败".to_string())?
+            .clone();
+        settings.strip_boundaries = normalized;
+        settings.save(&state.settings_path)?;
+        if let Ok(mut guard) = state.settings.lock() {
+            *guard = settings;
+        }
+    }
+
+    let session = state
+        .calibration
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
+    if let Some(session) = session {
+        if session.started_preview {
+            let _ = state.sync.stop();
+        } else {
+            let target = if commit {
+                state
+                    .settings
+                    .lock()
+                    .ok()
+                    .map(|guard| guard.sync_config())
+            } else {
+                session.original_config
+            };
+            if let Some(config) = target {
+                let _ = state.sync.update_config(config);
+            }
+        }
+    }
+
+    if commit {
+        if let Ok(guard) = state.settings.lock() {
+            let _ = app.emit("settings-updated", guard.clone());
+        }
+    }
+    if let Some(window) = app.get_webview_window("calibration") {
+        let _ = window.close();
+    }
+    show_main_window(&app);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -250,6 +490,7 @@ fn update_setting(
         key.as_str(),
         "mode"
             | "strip_mapping"
+            | "strip_boundaries"
             | "lamp_mapping"
             | "brightness"
             | "saturation"
@@ -388,6 +629,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "calibration" {
+                    cancel_calibration_session(window.app_handle());
+                    return;
+                }
                 api.prevent_close();
                 let _ = window.hide();
             }
@@ -409,6 +654,10 @@ pub fn run() {
             get_settings,
             update_setting,
             get_displays,
+            open_calibration,
+            calibration_begin,
+            calibration_preview,
+            calibration_finish,
             frontend_log,
         ])
         .build(tauri::generate_context!())
