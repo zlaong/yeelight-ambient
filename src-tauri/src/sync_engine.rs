@@ -331,16 +331,16 @@ fn max_delta(previous: &[[u8; 3]], next: &[[u8; 3]]) -> i32 {
 }
 
 fn calibration_palette_sample(segments: usize) -> FrameSample {
-    // 与校准页 8 段固定纯色保持一致（红橙黄绿青蓝紫粉）。
+    // 与校准页保持亮一段、黑一段：奇数段红/黄/绿/紫，偶数段熄灭。
     const PALETTE: [[u8; 3]; 8] = [
         [255, 59, 48],
-        [255, 149, 0],
+        [0, 0, 0],
         [255, 230, 0],
+        [0, 0, 0],
         [46, 230, 90],
-        [0, 223, 255],
-        [37, 99, 255],
+        [0, 0, 0],
         [177, 76, 255],
-        [255, 45, 146],
+        [0, 0, 0],
     ];
     let count = segments.max(1);
     let strip: Vec<Color> = (0..count)
@@ -724,8 +724,11 @@ mod tests {
         let sample = calibration_palette_sample(8);
         assert_eq!(sample.strip.len(), 8);
         assert_eq!(sample.strip[0], [255.0, 59.0, 48.0]);
-        assert_eq!(sample.strip[1], [255.0, 149.0, 0.0]);
-        assert_eq!(sample.strip[7], [255.0, 45.0, 146.0]);
+        assert_eq!(sample.strip[1], [0.0, 0.0, 0.0]);
+        assert_eq!(sample.strip[2], [255.0, 230.0, 0.0]);
+        assert_eq!(sample.strip[4], [46.0, 230.0, 90.0]);
+        assert_eq!(sample.strip[6], [177.0, 76.0, 255.0]);
+        assert_eq!(sample.strip[7], [0.0, 0.0, 0.0]);
         assert_eq!(sample.lamp, average_color(&sample.strip));
     }
 }

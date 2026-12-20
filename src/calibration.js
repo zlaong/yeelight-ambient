@@ -12,16 +12,16 @@
   const BOUNDARY_LABELS = ["起点", "分界1", "分界2", "分界3", "分界4", "分界5", "分界6", "分界7", "终点"];
   const HANDLE_LABELS = ["灯带起点", "分界 1", "分界 2", "分界 3", "分界 4", "分界 5", "分界 6", "分界 7", "灯带终点"];
 
-  // 8 段校准色：纯色、不渐变、相邻段色相和明暗都拉开，方便和实体灯带逐段对应。
+  // 8 段校准色：亮一段、黑一段。奇数段用红/黄/绿/紫四个差距很大的纯色，偶数段熄灭当分隔。
   const SEGMENT_COLORS = [
-    { hex: "#FF3B30", name: "红", text: "#FFFFFF" },
-    { hex: "#FF9500", name: "橙", text: "#1B0D00" },
-    { hex: "#FFE600", name: "黄", text: "#1A1600" },
-    { hex: "#2EE65A", name: "绿", text: "#03210A" },
-    { hex: "#00DFFF", name: "青", text: "#03212A" },
-    { hex: "#2563FF", name: "蓝", text: "#FFFFFF" },
-    { hex: "#B14CFF", name: "紫", text: "#FFFFFF" },
-    { hex: "#FF2D92", name: "粉", text: "#FFFFFF" },
+    { hex: "#FF3B30", name: "红", text: "#FFFFFF", lit: true },
+    { hex: "#000000", name: "熄灭", text: "#C7CEDD", lit: false },
+    { hex: "#FFE600", name: "黄", text: "#1A1600", lit: true },
+    { hex: "#000000", name: "熄灭", text: "#C7CEDD", lit: false },
+    { hex: "#2EE65A", name: "绿", text: "#03210A", lit: true },
+    { hex: "#000000", name: "熄灭", text: "#C7CEDD", lit: false },
+    { hex: "#B14CFF", name: "紫", text: "#FFFFFF", lit: true },
+    { hex: "#000000", name: "熄灭", text: "#C7CEDD", lit: false },
   ];
 
   const fmt = (value) => Number(value).toFixed(1);
@@ -362,18 +362,23 @@
       })
     );
 
-    // 每段一种固定纯色，分界处直接切换，不画渐变。
+    // 奇数段固定亮色、偶数段熄灭；分界处直接切换，不画渐变。
     for (let i = 0; i < 8; i += 1) {
       const start = state.bounds[i];
       const end = state.bounds[i + 1];
       const selected = i === state.selectedSegment;
+      const palette = SEGMENT_COLORS[i];
       bandPiecePaths(start, end).forEach((d) => {
         svg.appendChild(
           svgEl("path", {
             d,
-            fill: SEGMENT_COLORS[i].hex,
-            stroke: selected ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.2)",
-            "stroke-width": selected ? 1.6 : 0.8,
+            fill: palette.lit ? palette.hex : "#000000",
+            stroke: selected
+              ? "rgba(255,255,255,0.92)"
+              : palette.lit
+                ? "rgba(0,0,0,0.2)"
+                : "rgba(255,255,255,0.24)",
+            "stroke-width": selected ? 1.6 : palette.lit ? 0.8 : 1,
           })
         );
       });
@@ -617,11 +622,11 @@
       const block = document.createElement("div");
       const span = end - start;
       const palette = SEGMENT_COLORS[i];
-      block.className = `seg-block${i === state.selectedSegment ? " is-selected" : ""}`;
+      block.className = `seg-block${i === state.selectedSegment ? " is-selected" : ""}${palette.lit ? "" : " is-off"}`;
       block.dataset.segment = String(i);
       block.style.left = `${(visibleStart / RULER_MAX) * 100}%`;
       block.style.width = `${((visibleEnd - visibleStart) / RULER_MAX) * 100}%`;
-      block.style.background = palette.hex;
+      block.style.background = palette.lit ? palette.hex : "#000000";
       block.title = `段 ${i + 1}（${palette.name}）：${fmt(start)}% → ${fmt(end)}%（跨度 ${fmt(span)}%）`;
       block.innerHTML = `<span>${i + 1}</span>`;
       block.addEventListener("click", () => {
@@ -714,7 +719,8 @@
       const palette = SEGMENT_COLORS[i];
       colors.push(hexToRgb(palette.hex));
       const swatch = document.createElement("i");
-      swatch.style.background = palette.hex;
+      swatch.classList.toggle("is-off", !palette.lit);
+      swatch.style.background = palette.lit ? palette.hex : "#000000";
       swatch.style.color = palette.text;
       swatch.textContent = String(i + 1);
       swatch.title = `段 ${i + 1}：${palette.name} ${palette.hex}`;
@@ -932,7 +938,7 @@
     setBounds(mirrored, state.activeBoundary, state.selectedSegment);
     showToast(
       changed
-        ? "已反转灯带顺序：段 1（红）↔ 段 8（粉）对应屏幕区域互换"
+        ? "已反转灯带顺序：段 1 ↔ 段 8 对应屏幕区域互换"
         : "当前各段位置对称，反转后位置不变；先把某段拖成不等分再试"
     );
   });

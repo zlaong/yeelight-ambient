@@ -20,7 +20,7 @@
       <div class="cal-title-wrap">
         <div class="cal-kicker">灯带分段校准</div>
         <h1 id="calTitle">把 8 段灯带精准对应到屏幕周长</h1>
-        <p class="cal-sub">0% 在左上角，顺时针绕一圈回到左上为 100%；每段使用固定高对比纯色，方便和实体灯带逐段对照。</p>
+        <p class="cal-sub">0% 在左上角，顺时针绕一圈回到左上为 100%；奇数段亮红/黄/绿/紫，偶数段熄灭，亮一段黑一段更好对照。</p>
       </div>
       <div class="cal-head-side">
         <span class="cal-live" id="calLive"><span class="live-mark"></span><span id="calLiveText">实时预览中（原型）</span></span>
@@ -31,7 +31,7 @@
     <section class="ruler-section" aria-label="屏幕周长展开标尺">
       <div class="ruler-caption">
         <span>屏幕周长展开标尺</span>
-        <span class="ruler-legend"><i class="legend-dot"></i>每段固定纯色 · 拖动白色手柄 · <kbd>Shift</kbd> 0.1% · <kbd>Alt</kbd> 5%</span>
+        <span class="ruler-legend"><i class="legend-dot"></i>亮一段黑一段 · 拖动白色手柄 · <kbd>Shift</kbd> 0.1% · <kbd>Alt</kbd> 5%</span>
       </div>
       <div class="ruler-area">
         <div class="ruler-track" id="rulerTrack">
@@ -56,7 +56,7 @@
       <div class="preview-row">
         <div class="preview-title">
           <span>8 段固定示意色</span>
-          <small>每段一个高对比纯色，和屏幕四边逐段对应（原型示意）</small>
+          <small>奇数段亮色、偶数段熄灭，和屏幕四边逐段对应（原型示意）</small>
         </div>
         <div class="preview-strip" id="previewStrip" aria-label="灯带 8 段取色预览"></div>
         <div class="preview-lamp">
