@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -185,8 +186,134 @@ pub fn discover(timeout: Duration) -> Result<Vec<DeviceInfo>, String> {
     }
 
     let mut devices: Vec<DeviceInfo> = found.into_values().collect();
+    if devices.is_empty() {
+        // 有些 Windows 无线网络/防火墙会拦掉组播或单播回包，退回扫本网段 TCP 55443。
+        devices = scan_subnet_tcp();
+    }
     devices.sort_by_key(|d| if d.kind == "strip" { 0 } else { 1 });
     Ok(devices)
+}
+
+fn is_lan_ipv4(ip: &Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    octets[0] == 10
+        || (octets[0] == 172 && (16..=31).contains(&octets[1]))
+        || (octets[0] == 192 && octets[1] == 168)
+}
+
+fn primary_lan_ipv4() -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(ip) if is_lan_ipv4(&ip) => Some(ip),
+        _ => None,
+    }
+}
+
+fn lan_subnets() -> Vec<[u8; 3]> {
+    let mut addresses = Vec::new();
+    if let Some(ip) = primary_lan_ipv4() {
+        addresses.push(ip);
+    } else if let Ok(interfaces) = if_addrs::get_if_addrs() {
+        for interface in interfaces {
+            if let if_addrs::IfAddr::V4(v4) = interface.addr {
+                if is_lan_ipv4(&v4.ip) && !addresses.contains(&v4.ip) {
+                    addresses.push(v4.ip);
+                }
+            }
+        }
+    }
+    let mut subnets = Vec::new();
+    for ip in addresses {
+        let octets = ip.octets();
+        let subnet = [octets[0], octets[1], octets[2]];
+        if !subnets.contains(&subnet) {
+            subnets.push(subnet);
+        }
+    }
+    subnets
+}
+
+fn probe_device(ip: Ipv4Addr) -> Option<DeviceInfo> {
+    let ip_text = ip.to_string();
+    let props = ["model", "fw_ver", "rgb", "bg_rgb", "bg_power", "strip_lenth"];
+    let values = get_prop(&ip_text, &props).ok()?;
+    let map: HashMap<&str, String> = props.iter().cloned().zip(values.into_iter()).collect();
+    let get = |key: &str| {
+        map.get(key)
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default()
+    };
+    let model = get("model");
+    if model.is_empty() {
+        return None;
+    }
+    let rgb = get("rgb");
+    let bg_rgb = get("bg_rgb");
+    let bg_power = get("bg_power");
+    let kind = if model.starts_with("lamp") && (!bg_rgb.is_empty() || !bg_power.is_empty()) {
+        "lamp"
+    } else if !rgb.is_empty() && (model.starts_with("strip") || model.starts_with("color")) {
+        "strip"
+    } else {
+        return None;
+    };
+    let strip_length = parse_u32(&get("strip_lenth"));
+    let segment_count = if strip_length > 0 {
+        strip_length
+    } else {
+        known_segment_count(&model)
+    };
+    Some(DeviceInfo {
+        id: format!("tcp:{ip_text}"),
+        kind: kind.to_string(),
+        display_name: display_name_for(&model),
+        model,
+        ip: ip_text,
+        firmware: get("fw_ver"),
+        support: if kind == "lamp" {
+            "bg_set_rgb".into()
+        } else {
+            "set_rgb".into()
+        },
+        online: true,
+        segment_count,
+    })
+}
+
+fn scan_subnet_tcp() -> Vec<DeviceInfo> {
+    let subnets = lan_subnets();
+    if subnets.is_empty() {
+        return Vec::new();
+    }
+    let mut targets = Vec::new();
+    for subnet in subnets {
+        for host in 1..=254u8 {
+            targets.push(Ipv4Addr::new(subnet[0], subnet[1], subnet[2], host));
+        }
+    }
+    let workers = 48usize;
+    let (sender, receiver) = mpsc::channel::<Ipv4Addr>();
+    let mut handles = Vec::new();
+    for worker in 0..workers {
+        let sender = sender.clone();
+        let worker_targets = targets.clone();
+        handles.push(thread::spawn(move || {
+            for ip in worker_targets.into_iter().skip(worker).step_by(workers) {
+                let addr = SocketAddr::from((ip, TCP_PORT));
+                if TcpStream::connect_timeout(&addr, Duration::from_millis(280)).is_ok() {
+                    let _ = sender.send(ip);
+                }
+            }
+        }));
+    }
+    drop(sender);
+    let mut open_hosts: Vec<Ipv4Addr> = receiver.iter().collect();
+    for handle in handles {
+        let _ = handle.join();
+    }
+    open_hosts.sort();
+    open_hosts.into_iter().filter_map(probe_device).collect()
 }
 
 struct TcpConn {
@@ -671,6 +798,19 @@ mod tests {
         assert_eq!(hex_to_rgb("#EF3571"), Some(15_676_785));
         assert_eq!(rgb_hex(15_676_785), "#EF3571");
         assert_eq!(rgb_int(0xEF, 0x35, 0x71), 15_676_785);
+    }
+
+    #[test]
+    fn tcp_scan_finds_supported_lights() {
+        let devices = scan_subnet_tcp();
+        assert!(
+            devices.iter().any(|device| device.kind == "strip"),
+            "TCP 扫描没有发现灯带：{devices:?}"
+        );
+        assert!(
+            devices.iter().any(|device| device.kind == "lamp"),
+            "TCP 扫描没有发现屏幕挂灯：{devices:?}"
+        );
     }
 
     #[test]
