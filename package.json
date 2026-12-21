@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Yeelight Ambient - 局域网屏幕氛围灯",
+  "license": "MIT",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

@@ -3,6 +3,7 @@ name = "yeelight-ambient"
 version = "0.1.0"
 description = "Yeelight Ambient - 局域网屏幕氛围灯"
 authors = ["zlaong"]
+license = "MIT"
 edition = "2021"
 
 [lib]
